@@ -10,7 +10,6 @@ import {
     HelpCircle,
     Copy,
     Clock,
-    Filter,
 } from "lucide-react";
 import { useAlertSystem } from "@/lib/hooks/useAlertSystem";
 import { cn } from "@/lib/utils";
@@ -53,20 +52,22 @@ const EXCHANGES = [
     { id: "okx", name: "OKX", icon: "https://www.okx.com/favicon.ico", status: 'coming_soon' },
 ];
 
-const TIMEFRAMES: Timeframe[] = ["5m", "15m", "30m", "1h", "2h", "4h", "1d"];
+const TIMEFRAMES: Timeframe[] = ["15m", "30m", "1h", "2h", "4h", "1d"];
 
 const SignalRow = memo(({
     signal,
     idx,
     signalHistoryMap,
+    timeframe,
     onClick
 }: {
     signal: AdvancedSignal,
     idx: number,
     signalHistoryMap: Record<string, { firstSeen: number, lastUpdate: number }>,
+    timeframe: string,
     onClick: () => void
 }) => {
-    const uniqueKey = `${signal.symbol}-${signal.type}`;
+    const uniqueKey = `${signal.symbol}-${signal.type}-${timeframe}-${signal.crossoverTimestamp || signal.timestamp}`;
     const history = signalHistoryMap[uniqueKey];
 
     return (
@@ -74,28 +75,17 @@ const SignalRow = memo(({
             className="group hover:bg-muted/40 transition-colors border-border/40 cursor-pointer text-sm"
             onClick={onClick}
         >
-            <TableCell className="pl-6 py-2.5 w-[110px] min-w-[110px]">
+            <TableCell className="pl-6 py-2.5 w-[140px] min-w-[140px]">
                 <div className="flex flex-col gap-0.5">
-                    <span className="font-mono text-xs font-bold text-foreground">
-                        {new Date(signal.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    <span className="font-mono text-[11px] font-bold text-foreground">
+                        {new Date(signal.crossoverTimestamp || signal.timestamp).toLocaleString([], {
+                            month: 'short',
+                            day: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            second: '2-digit'
+                        })}
                     </span>
-                    <div className="flex flex-col text-[9px] text-muted-foreground/60">
-                        {history && (
-                            <div className="flex items-center gap-1.5 translate-y-[1px]">
-                                <div className="flex items-center gap-1">
-                                    <Clock className="w-2.5 h-2.5 opacity-50" />
-                                    <span>{new Date(history.firstSeen).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                                </div>
-                                {new Date(history.lastUpdate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) !==
-                                    new Date(history.firstSeen).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) && (
-                                        <div className="flex items-center gap-1">
-                                            <RefreshCw className="w-2.5 h-2.5 opacity-50" />
-                                            <span>{new Date(history.lastUpdate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                                        </div>
-                                    )}
-                            </div>
-                        )}
-                    </div>
                 </div>
             </TableCell>
             <TableCell className="py-2.5 font-medium w-[220px] min-w-[220px]">
@@ -113,19 +103,6 @@ const SignalRow = memo(({
                             {signal.score >= 90 && (
                                 <span className="flex h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
                             )}
-                        </div>
-                        <div className="flex flex-wrap gap-1 max-w-[150px]">
-                            {signal.reason && signal.reason.map((r, i) => (
-                                <span
-                                    key={i}
-                                    className={cn(
-                                        "text-[9px] font-medium text-muted-foreground/80 bg-muted/50 px-1 rounded-[3px] whitespace-nowrap",
-                                        i > 1 && "hidden 2xl:inline-block"
-                                    )}
-                                >
-                                    {r}
-                                </span>
-                            ))}
                         </div>
                     </div>
                 </div>
@@ -206,7 +183,26 @@ export default function AdvancedSignalsTerminal({
     const [timeframe, setTimeframe] = useState<Timeframe>("15m");
     const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
     const [signalHistoryMap, setSignalHistoryMap] = useState<Record<string, { firstSeen: number, lastUpdate: number }>>({});
-    const { enabled: alertsEnabled, toggleAlerts, triggerAlert } = useAlertSystem();
+    const { enabled: alertsEnabled, toggleAlerts, triggerAlert } = useAlertSystem("advanced_signals");
+
+    // Load from local storage on mount
+    useEffect(() => {
+        const cleanId = selectedExchange.replace("-init", "");
+        const stored = localStorage.getItem(`coinpree_advanced_signals_${cleanId}`);
+        if (stored) {
+            try {
+                const parsed = JSON.parse(stored);
+                if (Array.isArray(parsed)) {
+                    setSignals(parsed);
+                } else {
+                    localStorage.removeItem(`coinpree_advanced_signals_${cleanId}`);
+                }
+            } catch (e) {
+                console.error("Parse failed", e);
+                localStorage.removeItem(`coinpree_advanced_signals_${cleanId}`);
+            }
+        }
+    }, [selectedExchange]);
 
     const fetchSignals = async (exchangeId: string) => {
         // Initial load bypasses hidden check if it contains "-init"
@@ -222,7 +218,8 @@ export default function AdvancedSignalsTerminal({
             // Detect NEW signals before updating history
             if (lastUpdate && data.length > 0) {
                 const firstNew = data.find(s => {
-                    const key = `${s.symbol}-${s.type}`;
+                    const ct = s.crossoverTimestamp || s.timestamp || 0;
+                    const key = `${s.symbol}-${s.type}-${timeframe}-${ct}`;
                     return !signalHistoryMap[key];
                 });
                 if (firstNew) {
@@ -234,11 +231,20 @@ export default function AdvancedSignalsTerminal({
                 }
             }
 
+            // Sort signals by crossoverTimestamp DESC (newest at top)
+            const sortedData = [...data].sort((a, b) => {
+                const timeA = a.crossoverTimestamp || a.timestamp || 0;
+                const timeB = b.crossoverTimestamp || b.timestamp || 0;
+                if (timeB !== timeA) return timeB - timeA;
+                return b.score - a.score;
+            });
+
             // Sync history map efficiently
             setSignalHistoryMap(prev => {
                 const next = { ...prev };
-                data.forEach(s => {
-                    const key = `${s.symbol}-${s.type}`;
+                sortedData.forEach(s => {
+                    const ct = s.crossoverTimestamp || s.timestamp || 0;
+                    const key = `${s.symbol}-${s.type}-${timeframe}-${ct}`;
                     next[key] = {
                         firstSeen: prev[key]?.firstSeen || s.timestamp || now,
                         lastUpdate: now
@@ -247,7 +253,27 @@ export default function AdvancedSignalsTerminal({
                 return next;
             });
 
-            setSignals(data);
+            // Persist and accumulate signals in local state - treat every scan as a fresh batch
+            setSignals(prev => {
+                const newBatch = sortedData.map(s => ({
+                    ...s,
+                    lastUpdate: now,
+                    detectionId: `${s.symbol}-${s.type}-${now}`
+                }));
+
+                const merged = [...newBatch, ...prev];
+
+                // Sort by the precise detection time to keep log chronological
+                merged.sort((a, b) => {
+                    const timeA = a.lastUpdate || a.timestamp || 0;
+                    const timeB = b.lastUpdate || b.timestamp || 0;
+                    return timeB - timeA;
+                });
+
+                const capped = merged.slice(0, 200);
+                localStorage.setItem(`coinpree_advanced_signals_${cleanId}`, JSON.stringify(capped));
+                return capped;
+            });
             setLastUpdate(new Date());
         } catch (error) {
             console.error("Failed to fetch signals", error);
@@ -260,16 +286,17 @@ export default function AdvancedSignalsTerminal({
     useEffect(() => {
         if (selectedExchange) {
             fetchSignals(selectedExchange + "-init");
-            const interval = setInterval(() => fetchSignals(selectedExchange), 60000);
+            const interval = setInterval(() => fetchSignals(selectedExchange), 15000);
             return () => clearInterval(interval);
         }
     }, [selectedExchange, timeframe]);
 
 
     const filteredSignals = useMemo(() => {
-        if (!searchQuery.trim()) return signals;
+        const base = Array.isArray(signals) ? signals : [];
+        if (!searchQuery.trim()) return base;
         const query = searchQuery.toLowerCase();
-        return signals.filter((signal) =>
+        return base.filter((signal) =>
             signal.symbol.toLowerCase().includes(query)
         );
     }, [signals, searchQuery]);
@@ -444,10 +471,10 @@ Score: ${signal.score}/100`;
                                                 <TableHead className="h-10 w-[220px] text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                                                     <Tooltip>
                                                         <TooltipTrigger className="flex items-center gap-1 cursor-help">
-                                                            Pair & Reason <HelpCircle className="h-3 w-3 opacity-50" />
+                                                            Asset <HelpCircle className="h-3 w-3 opacity-50" />
                                                         </TooltipTrigger>
                                                         <TooltipContent side="top">
-                                                            <p>Asset and primary detection factors</p>
+                                                            <p>Cryptocurrency pair and symbol</p>
                                                         </TooltipContent>
                                                     </Tooltip>
                                                 </TableHead>
@@ -520,10 +547,11 @@ Score: ${signal.score}/100`;
                                         <TableBody>
                                             {filteredSignals.map((signal, idx) => (
                                                 <SignalRow
-                                                    key={`${signal.symbol}-${signal.type}-${idx}`}
+                                                    key={`${signal.symbol}-${signal.type}-${signal.lastUpdate || signal.timestamp}-${idx}`}
                                                     signal={signal}
                                                     idx={idx}
                                                     signalHistoryMap={signalHistoryMap}
+                                                    timeframe={timeframe}
                                                     onClick={() => copySignal(signal)}
                                                 />
                                             ))}

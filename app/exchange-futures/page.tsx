@@ -1,16 +1,14 @@
 import SignalsTerminal from "@/components/SignalsTerminal";
 import { getMACrossoverSignals } from "@/app/actions";
 
-export default async function ExchangeFuturesPage() {
-  // Server-side data fetching
-  const initialSignals = await getMACrossoverSignals("1h");
-
+export default function ExchangeFuturesPage() {
   return (
     <SignalsTerminal
       title="EXCHANGE FUTURES"
       description="Market Data"
       fetchAction={getMACrossoverSignals}
-      initialData={initialSignals}
+      initialData={[]}
+      alertKey="market_overview"
     />
   );
 }

@@ -2,30 +2,23 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useState, useEffect, memo, useMemo } from "react";
+import { useState, useEffect, useRef, memo, useMemo } from "react";
 import {
   Zap,
   TrendingUp,
   TrendingDown,
   Activity,
-  Globe,
-  ExternalLink,
   Search,
   ArrowUpRight,
   Trophy,
-  Target,
   AlertTriangle,
   Calculator,
-  Shield,
-  Flame,
-  PlusCircle,
-  Filter,
-  ArrowUpDown,
   RefreshCw,
   HelpCircle,
   Clock,
   Bell,
   BellOff,
+  Download,
 } from "lucide-react";
 import { useAlertSystem } from "@/lib/hooks/useAlertSystem";
 import { cn } from "@/lib/utils";
@@ -47,7 +40,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 import { Skeleton } from "@/components/ui/skeleton";
-import { getMACrossoverSignals } from "@/app/actions";
+import { getMACrossoverSignals, getSignalHistoryAction } from "@/app/actions";
+import ExcelJS from "exceljs";
 
 // --- DATA TYPE ---
 export interface SignalData {
@@ -74,8 +68,10 @@ export interface SignalData {
   volatilityTooltip?: string;
   formula: string;
   ema7?: number;
+  ema25?: number;
   ema99?: number;
   ema7Prev?: number;
+  ema25Prev?: number;
   ema99Prev?: number;
   crossoverStrength?: number;
   fullData?: {
@@ -145,10 +141,10 @@ const SignalRow = memo(
       setMounted(true);
       setCurrentTime(Date.now());
 
-      // Update time every 30 seconds for freshness indicator
+      // Update time every 15 seconds for freshness indicator
       const interval = setInterval(() => {
         setCurrentTime(Date.now());
-      }, 30000);
+      }, 15000);
 
       return () => clearInterval(interval);
     }, []);
@@ -158,15 +154,29 @@ const SignalRow = memo(
     const timeSinceCrossover = mounted ? currentTime - crossoverTimestamp : 0;
     const isFresh = timeSinceCrossover < 5 * 60 * 1000; // 5 minutes
 
-    // Format time only on client to prevent hydration mismatch
-    const crossoverTime = mounted
+    // Format relative time (e.g., "2m ago", "3h ago", "1d ago")
+    const relativeTime = mounted
+      ? (() => {
+        const mins = Math.floor(timeSinceCrossover / 60000);
+        if (mins < 1) return "Just now";
+        if (mins < 60) return `${mins}m ago`;
+        const hrs = Math.floor(mins / 60);
+        if (hrs < 24) return `${hrs}h ago`;
+        const days = Math.floor(hrs / 24);
+        return `${days}d ago`;
+      })()
+      : "...";
+
+    // Format absolute date/time with seconds precision
+    const crossoverDateTime = mounted
       ? new Date(crossoverTimestamp).toLocaleString([], {
         month: "short",
         day: "numeric",
         hour: "2-digit",
         minute: "2-digit",
+        second: "2-digit",
       })
-      : "Loading...";
+      : "";
 
     const coinName = coin.name || coin.fullData?.name || coin.symbol;
     const coinImage = coin.image || coin.fullData?.image || "";
@@ -230,32 +240,17 @@ const SignalRow = memo(
               {isBuy ? "BUY" : isSell ? "SELL" : "NEUTRAL"}
             </Badge>
 
-            <span className="text-[11px] font-bold text-foreground leading-tight">
-              {coin.signalName.replace(/\s*\(.*?\)/g, "")}
-            </span>
-
-            <div className="flex flex-col gap-1">
-              <span className="text-[10px] text-muted-foreground font-mono bg-muted/50 px-1.5 py-0.5 rounded flex items-center gap-1 w-fit">
-                {crossoverTime}
+            <div className="flex flex-col gap-0.5">
+              <span className={cn(
+                "text-[11px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 w-fit",
+                isFresh
+                  ? "bg-primary/10 text-primary"
+                  : "bg-muted/50 text-muted-foreground"
+              )}>
+                <Clock className="w-2.5 h-2.5" />
+                {crossoverDateTime}
               </span>
-              <div className="flex flex-col text-[9px] text-muted-foreground/70 font-medium">
-                {/* @ts-ignore */}
-                {coin.firstSeen && (
-                  <span className="flex items-center gap-1">
-                    <Clock className="w-2.5 h-2.5 opacity-50" />
-                    First: {new Date(coin.firstSeen).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </span>
-                )}
-                {/* @ts-ignore */}
-                {coin.lastUpdate && coin.firstSeen &&
-                  new Date(coin.lastUpdate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) !==
-                  new Date(coin.firstSeen).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) && (
-                    <span className="flex items-center gap-1">
-                      <RefreshCw className="w-2.5 h-2.5 opacity-50" />
-                      Update: {new Date(coin.lastUpdate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                  )}
-              </div>
+              <span className="text-[10px] text-muted-foreground pl-1">{relativeTime}</span>
             </div>
           </div>
         </TableCell>
@@ -346,7 +341,7 @@ const SignalRow = memo(
 
 SignalRow.displayName = "SignalRow";
 
-const BentoHeader = ({ signals }: { signals: SignalData[] }) => {
+const BentoHeader = ({ signals, loading }: { signals: SignalData[]; loading: boolean }) => {
   const buySignals = signals.filter((s) => s.signalType === "BUY").length;
   const sellSignals = signals.filter((s) => s.signalType === "SELL").length;
   const avgScore =
@@ -362,6 +357,28 @@ const BentoHeader = ({ signals }: { signals: SignalData[] }) => {
         signals[0],
       )
       : null;
+
+  if (loading) {
+    return (
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        {[
+          { color: "border-l-[#0ecb81]" },
+          { color: "border-l-[#f6465d]" },
+          { color: "border-l-primary" },
+          { color: "border-l-orange-500" },
+        ].map((c, i) => (
+          <div key={i} className={`gecko-card p-4 border-l-4 ${c.color}`}>
+            <div className="flex items-center justify-between mb-3">
+              <Skeleton className="h-5 w-5 rounded-md" />
+              <Skeleton className="h-5 w-16 rounded-full" />
+            </div>
+            <Skeleton className="h-9 w-16 rounded-md mb-2" />
+            <Skeleton className="h-3 w-32 rounded" />
+          </div>
+        ))}
+      </div>
+    );
+  }
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -446,20 +463,23 @@ function SignalsTerminal({
   description,
   fetchAction,
   initialData = [],
+  alertKey = "default",
 }: {
   title: string;
   description: string;
   fetchAction?: (timeframe?: string) => Promise<SignalData[]>;
   initialData?: SignalData[];
+  alertKey?: string;
 }) {
   const [signals, setSignals] = useState<SignalData[]>(initialData);
+  const signalsRef = useRef<SignalData[]>(initialData);
   const [loading, setLoading] = useState(initialData.length === 0);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [lastUpdate, setLastUpdate] = useState<Date>(new Date());
   const [newSignalIds, setNewSignalIds] = useState<Set<string>>(new Set());
   const [signalHistory, setSignalHistory] = useState<Map<string, number>>(new Map());
-  const { enabled: alertsEnabled, toggleAlerts, triggerAlert } = useAlertSystem();
+  const { enabled: alertsEnabled, toggleAlerts, triggerAlert } = useAlertSystem(alertKey);
 
   // Timeframe
   const [timeframe, setTimeframe] = useState("1h");
@@ -468,10 +488,21 @@ function SignalsTerminal({
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 50;
 
-  // Reset page when search or filters change
+  // Export dialog state
+  const [showExportDialog, setShowExportDialog] = useState(false);
+  const [exportFrom, setExportFrom] = useState(() => {
+    const d = new Date(); d.setDate(d.getDate() - 1);
+    return d.toISOString().split("T")[0];
+  });
+  const [exportTo, setExportTo] = useState(() => new Date().toISOString().split("T")[0]);
+  const [exportType, setExportType] = useState("ALL");
+  const [exportTf, setExportTf] = useState("ALL");
+  const [exportLoading, setExportLoading] = useState(false);
+
+  // Reset page when search changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, timeframe]);
+  }, [searchQuery]);
 
   // Daily reset at 5:30 AM IST
   useEffect(() => {
@@ -502,12 +533,15 @@ function SignalsTerminal({
 
           // If the last reset was BEFORE the current trading day's start time, we must reset
           if (lastResetDateIST < todayReset) {
-            console.log('🔄 Daily reset at 5:30 AM IST - Clearing signal history');
+            console.log('🔄 Daily reset at 5:30 AM IST - Clearing signal lists');
             localStorage.removeItem('coinpree_signal_history');
+            ["15m","30m","1h","4h","1d"].forEach(tf =>
+              localStorage.removeItem(`coinpree_signals_${tf}`)
+            );
             localStorage.setItem('coinpree_last_reset', now.getTime().toString());
             setSignalHistory(new Map());
-            // Optionally clear current displayed signals if desired, or let them stay until refresh
-            // setSignals([]); 
+            signalsRef.current = [];
+            setSignals([]);
           }
         } else {
           // First time - set last reset to now
@@ -519,15 +553,14 @@ function SignalsTerminal({
     };
 
     // Load existing history from localStorage
+    // Load existing history and signal list from localStorage
     try {
-      const stored = localStorage.getItem('coinpree_signal_history');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        const historyMap = new Map<string, number>(Object.entries(parsed));
-        setSignalHistory(historyMap);
+      const storedHistory = localStorage.getItem('coinpree_signal_history');
+      if (storedHistory) {
+        setSignalHistory(new Map(Object.entries(JSON.parse(storedHistory))));
       }
     } catch (error) {
-      console.warn('Error loading signal history:', error);
+      console.warn('Error loading signal data:', error);
     }
 
     // Check reset on mount
@@ -543,7 +576,7 @@ function SignalsTerminal({
       if (isInitialLoad) {
         setLoading(true);
       } else {
-        if (document.hidden && !alertsEnabled) return; // Skip background scans unless alerts are on
+        if (document.hidden && !alertsEnabled) return;
         setRefreshing(true);
       }
 
@@ -557,39 +590,67 @@ function SignalsTerminal({
       }
 
       const now = Date.now();
-      const existingSignals = new Map<string, SignalData>();
-      signals.forEach(s => existingSignals.set(`${s.coinId}-${s.signalType}`, s));
 
-      const newIds = new Set<string>();
-      const updatedSignals: SignalData[] = newData.map(s => {
-        const key = `${s.coinId}-${s.signalType}`;
-        const existing = existingSignals.get(key);
-        if (!existing) newIds.add(key);
-
-        return {
-          ...s,
-          firstSeen: existing?.firstSeen || s.crossoverTimestamp || s.timestamp || now,
-          lastUpdate: now
-        };
+      // Dedup key = coinId + signalType + timeframe + crossoverTimestamp (candle open time).
+      // This is stable across polls: the same crossover on the same candle always
+      // produces the same key, so it never duplicates. A NEW crossover on a later
+      // candle has a different crossoverTimestamp and gets a new key.
+      const existingMap = new Map<string, SignalData>();
+      // Use ref to always have fresh signals regardless of closure age.
+      // Strict timeframe filter — signals from other timeframes are never mixed in.
+      signalsRef.current.forEach(s => {
+        if (s.timeframe !== timeframe) return;
+        const crossTime = s.crossoverTimestamp || s.timestamp || 0;
+        const key = `${s.coinId}-${s.signalType}-${timeframe}-${crossTime}`;
+        existingMap.set(key, s);
       });
 
-      // Merge updated signals back into the main list
-      updatedSignals.forEach(s => existingSignals.set(`${s.coinId}-${s.signalType}`, s));
-      const finalSignals = Array.from(existingSignals.values()).sort((a, b) => b.timestamp - a.timestamp);
+      const newIds = new Set<string>();
 
-      setSignals(finalSignals);
+      for (const s of newData) {
+        const crossTime = s.crossoverTimestamp || s.timestamp || now;
+        const key = `${s.coinId}-${s.signalType}-${s.timeframe || timeframe}-${crossTime}`;
 
+        if (!existingMap.has(key)) {
+          // Genuinely new crossover event — add it with the exact price at detection time
+          newIds.add(key);
+          existingMap.set(key, {
+            ...s,
+            timeframe: s.timeframe || timeframe, // always stamp with current TF
+            crossoverTimestamp: crossTime,
+            firstSeen: now,
+            lastUpdate: now,
+          });
+        }
+        // Same candle crossover already recorded — keep original data exactly, no update
+      }
+
+      // Sort newest crossover first
+      let allSignals = Array.from(existingMap.values());
+      allSignals.sort((a, b) => (b.crossoverTimestamp || b.timestamp || 0) - (a.crossoverTimestamp || a.timestamp || 0));
+
+      // Cap to last 200 signals for performance
+      if (allSignals.length > 200) allSignals = allSignals.slice(0, 200);
+
+      signalsRef.current = allSignals; // keep ref in sync so next poll has fresh data
+      setSignals(allSignals);
+      try { localStorage.setItem(`coinpree_signals_${timeframe}`, JSON.stringify(allSignals)); } catch { }
+
+      // Flash and alert only for genuinely new crossover events
       if (newIds.size > 0) {
-        setNewSignalIds(new Set(Array.from(newIds).map(id => `${id}-${now}`)));
+        setNewSignalIds(newIds);
         setTimeout(() => setNewSignalIds(new Set()), 5000);
 
         if (!isInitialLoad) {
-          const firstNew = updatedSignals.find(s => newIds.has(`${s.coinId}-${s.signalType}`));
+          const firstNew = allSignals.find(s => {
+            const crossTime = s.crossoverTimestamp || s.timestamp || 0;
+            return newIds.has(`${s.coinId}-${s.signalType}-${s.timeframe || timeframe}-${crossTime}`);
+          });
           if (firstNew) {
-            console.log(`🔔 Alert triggering for ${firstNew.symbol}`);
+            console.log(`🔔 New signal: ${firstNew.symbol} ${firstNew.signalType} on ${firstNew.timeframe || timeframe}`);
             triggerAlert(
               `New Signal: ${firstNew.symbol}`,
-              `${firstNew.signalType} setup detected at $${firstNew.currentPrice.toFixed(4)}`
+              `${firstNew.signalType} on ${firstNew.timeframe || timeframe} at $${firstNew.currentPrice.toFixed(4)}`
             );
           }
         }
@@ -604,25 +665,196 @@ function SignalsTerminal({
     }
   };
 
+  // Single effect owns the full lifecycle per timeframe:
+  // 1. Load TF-specific cache and update ref immediately (no stale-closure contamination)
+  // 2. Fetch fresh data from server using that cache as baseline
+  // 3. Poll every 15s; each poll uses the ref which always reflects latest committed state
   useEffect(() => {
-    fetchData(true); // Initial load
-    const interval = setInterval(() => fetchData(false), 60000); // Check for new signals every 60 seconds
-    return () => clearInterval(interval);
-  }, [timeframe]); // Refetch when timeframe changes
+    setCurrentPage(1);
 
-  const handleRefresh = async () => {
-    setRefreshing(true);
-    await fetchData();
+    // Load this timeframe's cached signals and stamp the ref synchronously
+    // so fetchData (called right below) sees them — not signals from the previous TF
+    let cachedSignals: SignalData[] = [];
+    try {
+      const stored = localStorage.getItem(`coinpree_signals_${timeframe}`);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        cachedSignals = Array.isArray(parsed) ? parsed : [];
+      }
+    } catch { /* ignore */ }
+
+    signalsRef.current = cachedSignals;
+    setSignals(cachedSignals);
+
+    fetchData(true); // fetches fresh data; existingMap is built from signalsRef.current (cachedSignals)
+    const interval = setInterval(() => fetchData(false), 15000);
+    return () => clearInterval(interval);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timeframe]); // fetchData intentionally omitted — it reads timeframe via closure correctly
+
+  const formatSignalsForExcel = (data: SignalData[]) => {
+    return data.map((s, i) => ({
+      "#": i + 1,
+      "Symbol": s.symbol,
+      "Name": s.name || s.fullData?.name || s.symbol,
+      "Signal": s.signalType,
+      "Signal Name": (s.signalName || "").replace(/[🟢🔴]/g, "").trim(),
+      "Score": s.score,
+      "Price (USD)": s.currentPrice,
+      "1H %": (s.change1h || 0).toFixed(2),
+      "24H %": (s.change24h || 0).toFixed(2),
+      "7D %": (s.change7d || 0).toFixed(2),
+      "Volume 24H": Math.round(s.volume24h || 0),
+      "Market Cap": Math.round(s.marketCap || 0),
+      "EMA 7": s.ema7 || "",
+      "EMA 25": s.ema25 || "",
+      "EMA 99": s.ema99 || "",
+      "Strength %": s.crossoverStrength || "",
+      "Volatility": s.volatility || "",
+      "Timeframe": s.timeframe || timeframe,
+      "Detected At": new Date(s.crossoverTimestamp || s.timestamp).toLocaleString(),
+      "Entry Price": s.entryPrice,
+      "Stop Loss": s.stopLoss,
+      "Take Profit": s.takeProfit,
+      "Formula": s.formula || ""
+    }));
   };
 
+  const colWidths = [5, 10, 20, 10, 25, 8, 12, 10, 10, 10, 15, 15, 12, 12, 12, 12, 10, 10, 25, 12, 12, 12, 40];
+
+  const exportToExcel = async (data: SignalData[], fileName: string) => {
+    try {
+      const wb = new ExcelJS.Workbook();
+
+      const addSheet = (sheetData: Record<string, unknown>[], sheetName: string) => {
+        const ws = wb.addWorksheet(sheetName);
+        if (sheetData.length > 0) {
+          const headers = Object.keys(sheetData[0]);
+          ws.columns = headers.map((key, i) => ({ header: key, key, width: colWidths[i] ?? 10 }));
+          sheetData.forEach(row => ws.addRow(row));
+        }
+      };
+
+      const timeframes = ["15m", "30m", "1h", "4h", "1d"];
+      let hasData = false;
+
+      const groupedData = new Map<string, SignalData[]>();
+      data.forEach(s => {
+        const tf = s.timeframe || "session";
+        if (!groupedData.has(tf)) groupedData.set(tf, []);
+        groupedData.get(tf)!.push(s);
+      });
+
+      if (exportTf === "ALL" && groupedData.size > 1) {
+        timeframes.forEach(tf => {
+          const tfData = data.filter(s => s.timeframe === tf);
+          if (tfData.length > 0) {
+            addSheet(formatSignalsForExcel(tfData), tf.toUpperCase());
+            hasData = true;
+          }
+        });
+      } else {
+        const sheetName = exportTf === "ALL" ? "ALL SIGNALS" : exportTf.toUpperCase();
+        addSheet(formatSignalsForExcel(data), sheetName);
+        hasData = true;
+      }
+
+      if (!hasData) {
+        alert("No data available to export.");
+        return;
+      }
+
+      const buffer = await wb.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${fileName}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error("Excel generation error:", err);
+      alert("Failed to generate Excel file.");
+    }
+  };
+
+  const exportCurrentSession = async () => {
+    if (signals.length === 0) return;
+    const now = new Date();
+    const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    await exportToExcel(signals, `coinpree_session_${timeframe}_${dateStr}`);
+  };
+
+  const exportFromDB = async () => {
+    setExportLoading(true);
+    try {
+      const data: any[] = await getSignalHistoryAction(
+        exportFrom,
+        exportTo,
+        exportType !== "ALL" ? exportType : undefined,
+        exportTf !== "ALL" ? exportTf : undefined
+      );
+
+      if (data.length === 0) {
+        alert("No signals found for the selected date range.");
+        return;
+      }
+
+      const mappedSignals: SignalData[] = data.map(r => ({
+        coinId: r.coin_id,
+        symbol: r.symbol,
+        name: r.name,
+        signalType: r.signal_type,
+        signalName: r.signal_name,
+        timeframe: r.timeframe,
+        score: r.score,
+        price: r.price,
+        currentPrice: r.current_price,
+        change1h: r.change_1h,
+        change24h: r.change_24h,
+        change7d: r.change_7d,
+        volume24h: r.volume_24h,
+        marketCap: r.market_cap,
+        timestamp: r.detected_at,
+        crossoverTimestamp: r.detected_at,
+        candlesAgo: r.candles_ago,
+        entryPrice: r.entry_price,
+        stopLoss: r.stop_loss,
+        takeProfit: r.take_profit,
+        volatility: r.volatility,
+        formula: r.formula,
+        ema7: r.ema7,
+        ema25: r.ema25,
+        ema99: r.ema99,
+        crossoverStrength: r.crossover_strength
+      }));
+
+      const dateStr = `${exportFrom}_to_${exportTo}`;
+      await exportToExcel(mappedSignals, `coinpree_history_${dateStr}`);
+      setShowExportDialog(false);
+    } catch (err) {
+      console.error("Export error:", err);
+      alert("Failed to export. Please try again.");
+    } finally {
+      setExportLoading(false);
+    }
+  };
+
+  // 1. Filter by current timeframe first (for stats and overview)
+  const timeframeSignals = useMemo(() => {
+    return signals.filter((s) => (s.timeframe || "1h") === timeframe);
+  }, [signals, timeframe]);
+
+  // 2. Filter by search query (for the table)
   const filteredSignals = useMemo(() => {
-    return signals.filter(
-      (s) =>
+    return timeframeSignals.filter((s) => {
+      return (
         s.symbol?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         s.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        s.fullData?.name?.toLowerCase().includes(searchQuery.toLowerCase()),
-    );
-  }, [signals, searchQuery]);
+        s.fullData?.name?.toLowerCase().includes(searchQuery.toLowerCase())
+      );
+    });
+  }, [timeframeSignals, searchQuery]);
 
   // Calculate pagination derived state
   const indexOfLastItem = currentPage * itemsPerPage;
@@ -633,8 +865,6 @@ function SignalsTerminal({
   const totalPages = filteredSignals
     ? Math.ceil(filteredSignals.length / itemsPerPage)
     : 0;
-
-
 
   return (
     <div className="space-y-6">
@@ -650,7 +880,7 @@ function SignalsTerminal({
           </div>
           <div className="flex items-center gap-2 w-full md:w-auto overflow-x-auto pb-2 md:pb-0 no-scrollbar">
             <div className="flex bg-muted rounded-lg p-1 border border-border shrink-0">
-              {["5m", "15m", "30m", "1h", "4h", "1d"].map((tf) => (
+              {["15m", "30m", "1h", "4h", "1d"].map((tf) => (
                 <button
                   key={tf}
                   onClick={() => setTimeframe(tf)}
@@ -686,29 +916,60 @@ function SignalsTerminal({
             <Button
               variant="outline"
               size="sm"
-              onClick={handleRefresh}
-              disabled={refreshing}
-              className="h-8 gap-2 shrink-0"
+              onClick={() => fetchData()}
+              disabled={loading || refreshing}
+              className="h-8 w-8 p-0"
+              title="Refresh signals"
             >
               <RefreshCw
                 size={14}
                 className={cn(refreshing && "animate-spin")}
               />
             </Button>
-
             <Button
               variant={alertsEnabled ? "default" : "outline"}
               size="sm"
               onClick={toggleAlerts}
-              className={cn("h-8 gap-2 shrink-0 font-bold text-[11px]", alertsEnabled ? "bg-primary/20 text-primary border-primary/50 hover:bg-primary/30" : "")}
+              className={cn(
+                "h-8 gap-2 shrink-0 font-bold text-[11px]",
+                alertsEnabled ? "bg-primary/20 text-primary border-primary/50" : "",
+              )}
             >
-              {alertsEnabled ? <Bell size={14} className="fill-current" /> : <BellOff size={14} />}
+              {alertsEnabled ? (
+                <Bell size={14} className="fill-current" />
+              ) : (
+                <BellOff size={14} />
+              )}
               <span className="hidden sm:inline">ALERTS</span>
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowExportDialog(true)}
+              className="h-8 gap-2 shrink-0 font-bold text-[11px]"
+              title="Export signals as Excel"
+            >
+              <Download size={14} />
+              <span className="hidden sm:inline">EXPORT</span>
             </Button>
           </div>
         </div>
 
         {/* Mobile Stats Grid (4 Columns as requested) */}
+        {loading ? (
+          <div className="grid grid-cols-2 gap-3 md:hidden">
+            {[...Array(6)].map((_, i) => (
+              <div key={i} className="bg-card border border-border rounded-xl p-4 h-28 flex flex-col justify-between">
+                <Skeleton className="h-4 w-4 rounded" />
+                <div className="space-y-2">
+                  <Skeleton className="h-8 w-16 rounded-md" />
+                  <Skeleton className="h-3 w-24 rounded" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
         <div className="grid grid-cols-2 gap-3 md:hidden">
           {/* Buy Signals */}
           <div className="bg-card border border-border rounded-xl p-4 flex flex-col justify-between h-28 relative overflow-hidden">
@@ -720,7 +981,7 @@ function SignalsTerminal({
             </div>
             <div>
               <span className="text-3xl font-black text-[#0ecb81] tabular-nums tracking-tight">
-                {signals.filter(s => s.signalType === 'BUY').length}
+                {timeframeSignals.filter((s) => s.signalType === "BUY").length}
               </span>
               <p className="text-[10px] font-bold text-muted-foreground uppercase leading-none mt-1">
                 Buy Signals Detected
@@ -751,7 +1012,7 @@ function SignalsTerminal({
             </div>
             <div>
               <span className="text-3xl font-black text-[#f6465d] tabular-nums tracking-tight">
-                {signals.filter(s => s.signalType === 'SELL').length}
+                {timeframeSignals.filter((s) => s.signalType === "SELL").length}
               </span>
               <p className="text-[10px] font-bold text-muted-foreground uppercase leading-none mt-1">
                 Sell Signals Detected
@@ -782,7 +1043,12 @@ function SignalsTerminal({
             </div>
             <div>
               <span className="text-3xl font-black text-primary tabular-nums tracking-tight">
-                {Math.round(signals.reduce((acc, curr) => acc + curr.score, 0) / (signals.length || 1))}
+                {timeframeSignals.length > 0
+                  ? Math.round(
+                    timeframeSignals.reduce((acc, curr) => acc + curr.score, 0) /
+                    timeframeSignals.length
+                  )
+                  : 0}
               </span>
               <p className="text-[10px] font-bold text-muted-foreground uppercase leading-none mt-1">
                 Avg Signal Score
@@ -799,13 +1065,15 @@ function SignalsTerminal({
               <Trophy size={16} className="text-orange-500" />
             </div>
             <div>
-              {signals.length > 0 ? (
+              {timeframeSignals.length > 0 ? (
                 <>
                   <span className="text-3xl font-black text-orange-500 tabular-nums tracking-tight uppercase">
-                    {signals[0].symbol.slice(0, 3)}
+                    {timeframeSignals[0].symbol.slice(0, 3)}
                   </span>
                   <p className="text-[10px] font-bold text-muted-foreground uppercase leading-none mt-1">
-                    {(signals[0].change24h > 0 ? "+" : "") + signals[0].change24h.toFixed(2)}%
+                    {(timeframeSignals[0].change24h > 0 ? "+" : "") +
+                      timeframeSignals[0].change24h.toFixed(2)}
+                    %
                   </p>
                 </>
               ) : (
@@ -814,10 +1082,11 @@ function SignalsTerminal({
             </div>
           </div>
         </div>
+        )}
       </div>
 
       <div className="hidden md:block">
-        <BentoHeader signals={signals} />
+        <BentoHeader signals={timeframeSignals} loading={loading} />
       </div>
 
       <div className="gecko-card flex flex-col md:flex-row items-center justify-between p-3 gap-4">
@@ -863,20 +1132,24 @@ function SignalsTerminal({
 
       <div className="gecko-card overflow-hidden">
         {loading ? (
-          <div className="p-4 space-y-4">
-            <div className="flex items-center gap-4 mb-4">
-              <Skeleton className="h-10 w-full" />
-            </div>
-            {Array.from({ length: 10 }).map((_, i) => (
-              <div key={i} className="flex items-center space-x-4">
-                <Skeleton className="h-12 w-12 rounded-full" />
-                <div className="space-y-2">
-                  <Skeleton className="h-4 w-[250px]" />
-                  <Skeleton className="h-4 w-[200px]" />
+          <div className="p-4 space-y-1">
+            {Array.from({ length: 12 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-4 px-2 py-3 border-b border-border/30 last:border-0">
+                <Skeleton className="h-4 w-6 rounded shrink-0" />
+                <Skeleton className="h-8 w-8 rounded-full shrink-0" />
+                <div className="flex flex-col gap-1.5 flex-1 min-w-0">
+                  <Skeleton className="h-3.5 w-24 rounded" />
+                  <Skeleton className="h-3 w-16 rounded" />
                 </div>
-                <div className="ml-auto space-y-2">
-                  <Skeleton className="h-8 w-20" />
+                <Skeleton className="h-5 w-12 rounded-full hidden sm:block" />
+                <Skeleton className="h-8 w-12 rounded-md hidden sm:block" />
+                <div className="flex flex-col gap-1.5 items-end ml-auto">
+                  <Skeleton className="h-3.5 w-20 rounded" />
+                  <Skeleton className="h-3 w-14 rounded" />
                 </div>
+                <Skeleton className="h-3.5 w-16 rounded hidden md:block" />
+                <Skeleton className="h-3.5 w-16 rounded hidden lg:block" />
+                <Skeleton className="h-6 w-10 rounded hidden lg:block" />
               </div>
             ))}
           </div>
@@ -895,9 +1168,10 @@ function SignalsTerminal({
           <>
             {/* Mobile View: Cards */}
             <div className="md:hidden space-y-3">
-              {currentItems.map((coin) => {
-                const signalKey = `${coin.coinId}-${coin.timestamp}`;
-                const isNew = newSignalIds.has(signalKey);
+              {currentItems.map((coin, idx) => {
+                const crossTime = coin.crossoverTimestamp || coin.timestamp || 0;
+                const signalKey = `${coin.coinId}-${coin.signalType}-${coin.timeframe || timeframe}-${crossTime}-${idx}`;
+                const isNew = newSignalIds.has(`${coin.coinId}-${coin.signalType}-${coin.timeframe || timeframe}-${crossTime}`);
 
                 return (
                   <div
@@ -941,47 +1215,18 @@ function SignalsTerminal({
                         <span className="text-[10px] text-muted-foreground font-bold uppercase">Signal Type</span>
                         <Badge
                           className={cn(
-                            "font-bold text-[11px] px-2 py-1 uppercase tracking-wide w-fit",
-                            coin.signalType === "BUY"
-                              ? "bg-[#0ecb81]/10 text-[#0ecb81] border-[#0ecb81]/20"
-                              : "bg-[#f6465d]/10 text-[#f6465d] border-[#f6465d]/20"
+                            "w-fit font-bold text-[10px] px-2 py-0.5",
+                            coin.signalType === "BUY" ? "bg-[#0ecb81]/20 text-[#0ecb81]" : "bg-[#f6465d]/20 text-[#f6465d]"
                           )}
                         >
-                          {coin.signalType === "BUY" ? "🟢 BUY" : "🔴 SELL"}
+                          {coin.signalType}
                         </Badge>
                       </div>
-                      <div className="flex flex-col gap-1 items-end">
-                        <span className="text-[10px] text-muted-foreground font-bold uppercase">Detected</span>
-                        <div className="flex flex-col items-end gap-1">
-                          <Badge variant="outline" className="text-[10px] font-mono font-bold text-foreground border-border/50 bg-background/50" suppressHydrationWarning>
-                            {typeof window !== 'undefined' && new Date(coin.crossoverTimestamp || coin.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                          </Badge>
-                          <div className="flex flex-col items-end text-[9px] text-muted-foreground/60">
-                            {/* @ts-ignore */}
-                            {coin.firstSeen && (
-                              <span>First: {new Date(coin.firstSeen).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                            )}
-                            {/* @ts-ignore */}
-                            {coin.lastUpdate && (
-                              <span>Update: {new Date(coin.lastUpdate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-2 pt-1">
-                      <div className="flex flex-col">
-                        <span className="text-[10px] text-muted-foreground font-medium">Volume</span>
-                        <span className="text-[11px] font-bold text-foreground">${coin.volume24h ? (coin.volume24h / 1e6).toFixed(1) : "0.0"}M</span>
-                      </div>
-                      <div className="flex flex-col text-center">
-                        <span className="text-[10px] text-muted-foreground font-medium">Volatility</span>
-                        <span className="text-[11px] font-bold text-orange-500">{coin.volatility.toFixed(2)}%</span>
-                      </div>
-                      <div className="flex flex-col text-right">
-                        <span className="text-[10px] text-muted-foreground font-medium">Score</span>
-                        <span className="text-[11px] font-bold text-primary">{coin.score}/100</span>
+                      <div className="flex flex-col gap-1">
+                        <span className="text-[10px] text-muted-foreground font-bold uppercase">Detection Time</span>
+                        <span className="text-[11px] font-bold tabular-nums">
+                          {new Date(coin.crossoverTimestamp || coin.timestamp).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -993,7 +1238,7 @@ function SignalsTerminal({
             <div className="hidden md:block overflow-x-auto">
               <Table>
                 <TableHeader>
-                  <TableRow className="gecko-table-header">
+                  <TableRow className="bg-muted/30 border-border/50">
                     <TableHead className="w-10 text-center">#</TableHead>
                     <TableHead className="w-[180px]">Coin</TableHead>
                     <TableHead>
@@ -1025,8 +1270,9 @@ function SignalsTerminal({
                 </TableHeader>
                 <TableBody>
                   {currentItems.map((coin, idx) => {
-                    const signalKey = `${coin.coinId}-${coin.timestamp}`;
-                    const isNew = newSignalIds.has(signalKey);
+                    const detectMinute = Math.floor((coin.lastUpdate || coin.timestamp || 0) / 60000) * 60000;
+                    const signalKey = `${coin.coinId}-${coin.signalType}-${coin.timeframe || timeframe}-${detectMinute}-${idx}`;
+                    const isNew = newSignalIds.has(`${coin.coinId}-${coin.signalType}-${coin.timeframe || timeframe}-${detectMinute}-${coin.lastUpdate}`);
 
                     return (
                       <SignalRow
@@ -1047,15 +1293,13 @@ function SignalsTerminal({
               <div className="text-[11px] font-bold text-muted-foreground">
                 Showing {indexOfFirstItem + 1}-
                 {Math.min(indexOfLastItem, filteredSignals.length)} of{" "}
-                {filteredSignals.length}
+                {filteredSignals.length} signals
               </div>
               <div className="flex items-center gap-2">
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() =>
-                    setCurrentPage((prev) => Math.max(prev - 1, 1))
-                  }
+                  onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
                   disabled={currentPage === 1}
                   className="h-8 w-8 p-0"
                 >
@@ -1100,6 +1344,109 @@ function SignalsTerminal({
           </>
         )}
       </div>
+
+      {/* ═══ Export Dialog ═══ */}
+      {showExportDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setShowExportDialog(false)}>
+          <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            {/* Header */}
+            <div className="flex items-center justify-between p-5 border-b border-border">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-primary/10 rounded-lg">
+                  <Download size={18} className="text-primary" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-foreground">Export Signals</h3>
+                  <p className="text-[11px] text-muted-foreground">Download signal history as Excel (.xlsx)</p>
+                </div>
+              </div>
+              <button onClick={() => setShowExportDialog(false)} className="text-muted-foreground hover:text-foreground text-xl font-bold w-8 h-8 flex items-center justify-center rounded-lg hover:bg-muted transition-colors">&times;</button>
+            </div>
+
+            {/* Body */}
+            <div className="p-5 space-y-4">
+              {/* Date Range */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold text-muted-foreground uppercase">From Date</label>
+                  <input
+                    type="date"
+                    value={exportFrom}
+                    onChange={(e) => setExportFrom(e.target.value)}
+                    className="w-full h-9 px-3 text-[12px] font-mono bg-muted border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold text-muted-foreground uppercase">To Date</label>
+                  <input
+                    type="date"
+                    value={exportTo}
+                    onChange={(e) => setExportTo(e.target.value)}
+                    className="w-full h-9 px-3 text-[12px] font-mono bg-muted border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+                  />
+                </div>
+              </div>
+
+              {/* Filters */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold text-muted-foreground uppercase">Signal Type</label>
+                  <select
+                    value={exportType}
+                    onChange={(e) => setExportType(e.target.value)}
+                    className="w-full h-9 px-3 text-[12px] font-bold bg-muted border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+                  >
+                    <option value="ALL">All Signals</option>
+                    <option value="BUY">BUY Only</option>
+                    <option value="SELL">SELL Only</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold text-muted-foreground uppercase">Timeframe</label>
+                  <select
+                    value={exportTf}
+                    onChange={(e) => setExportTf(e.target.value)}
+                    className="w-full h-9 px-3 text-[12px] font-bold bg-muted border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+                  >
+                    <option value="ALL">All Timeframes</option>
+                    <option value="15m">15M</option>
+                    <option value="30m">30M</option>
+                    <option value="1h">1H</option>
+                    <option value="4h">4H</option>
+                    <option value="1d">1D</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Info */}
+              <div className="bg-muted/50 border border-border/50 rounded-lg p-3">
+                <p className="text-[11px] text-muted-foreground leading-relaxed mt-1">
+                  <span className="font-bold text-foreground">📂 Separate Sheets:</span> If "All Timeframes" is selected, signals will be grouped into different sheets (5M, 1H, 4H, etc.) for better clarity.
+                </p>
+                <div className="mt-4 pt-4 border-t border-border flex items-center justify-between">
+                  <div className="flex flex-col">
+                    <span className="text-[10px] text-muted-foreground uppercase font-bold">Current session</span>
+                    <button
+                      onClick={exportCurrentSession}
+                      className="text-primary hover:text-primary/80 font-bold text-[11px] flex items-center gap-1 mt-0.5"
+                    >
+                      Export Live Session <ArrowUpRight size={12} />
+                    </button>
+                  </div>
+                  <Button
+                    onClick={exportFromDB}
+                    disabled={exportLoading}
+                    className="h-9 px-6 bg-primary text-white font-bold text-[11px] uppercase tracking-wider rounded-xl hover:bg-primary/90 transition-all"
+                  >
+                    {exportLoading ? <RefreshCw size={14} className="animate-spin mr-2" /> : <Download size={14} className="mr-2" />}
+                    Start Export
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

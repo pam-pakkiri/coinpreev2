@@ -1,17 +1,14 @@
-
 import SignalsTerminal from '@/components/SignalsTerminal';
 import { getBinanceFuturesSignalsAction } from '@/app/actions';
 
-export default async function BinanceFuturesPage() {
-    // Server-side data fetching
-    const initialSignals = await getBinanceFuturesSignalsAction("1h");
-
+export default function BinanceFuturesPage() {
     return (
         <SignalsTerminal
             title="EXCHANGE FUTURES MARKET"
             description="Futures Data"
             fetchAction={getBinanceFuturesSignalsAction}
-            initialData={initialSignals}
+            initialData={[]}
+            alertKey="futures"
         />
     );
 }

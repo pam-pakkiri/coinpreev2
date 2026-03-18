@@ -16,7 +16,7 @@ const CONFIG = {
 
 // --- TYPES ---
 export type ExchangeId = "binance_futures" | "coinbase" | "coinbase_intl";
-export type Timeframe = "5m" | "15m" | "30m" | "1h" | "2h" | "4h" | "1d";
+export type Timeframe = "15m" | "30m" | "1h" | "2h" | "4h" | "1d";
 
 export interface OHLCV {
     time: number;
@@ -42,13 +42,16 @@ export type AdvancedSignal = {
     score: number;
     reason: string[];
     timestamp: number;
+    crossoverTimestamp?: number;
     status: "ACTIVE" | "PENDING";
     currentPrice: number;
     link: string;
     chartData: OHLCV[];
     image?: string;
+    detectionMinute?: number;
     firstSeen?: number;
     lastUpdate?: number;
+    detectionId?: string;
 };
 
 // --- MODERN TA HELPERS ---
@@ -119,7 +122,22 @@ function calculateRSI(closes: number[], period: number): number[] {
     return rsi;
 }
 
-// --- MARKET STRUCTURE ENGINE ---
+function calculateMACD(closes: number[], fast: number = 12, slow: number = 26, signal: number = 9) {
+    const emaFast = calculateEMA(closes, fast);
+    const emaSlow = calculateEMA(closes, slow);
+    const macdLine = new Array(closes.length).fill(0);
+    for (let i = 0; i < closes.length; i++) {
+        macdLine[i] = emaFast[i] - emaSlow[i];
+    }
+    const signalLine = calculateEMA(macdLine, signal);
+    const histogram = new Array(closes.length).fill(0);
+    for (let i = 0; i < closes.length; i++) {
+        histogram[i] = macdLine[i] - signalLine[i];
+    }
+    return { macdLine, signalLine, histogram };
+}
+
+// --- MARKET STRUCTURE ENGINE (SMC) ---
 
 interface SwingPoint {
     index: number;
@@ -130,46 +148,77 @@ interface SwingPoint {
 function findSwingPoints(highs: number[], lows: number[], lookback: number = 5): SwingPoint[] {
     const swings: SwingPoint[] = [];
     for (let i = lookback; i < highs.length - lookback; i++) {
-        // Swing High
         let isHigh = true;
         for (let j = 1; j <= lookback; j++) {
-            if (highs[i - j] >= highs[i] || highs[i + j] >= highs[i]) {
-                isHigh = false;
-                break;
-            }
+            if (highs[i - j] >= highs[i] || highs[i + j] >= highs[i]) { isHigh = false; break; }
         }
         if (isHigh) swings.push({ index: i, price: highs[i], type: "HIGH" });
 
-        // Swing Low
         let isLow = true;
         for (let j = 1; j <= lookback; j++) {
-            if (lows[i - j] <= lows[i] || lows[i + j] <= lows[i]) {
-                isLow = false;
-                break;
-            }
+            if (lows[i - j] <= lows[i] || lows[i + j] <= lows[i]) { isLow = false; break; }
         }
         if (isLow) swings.push({ index: i, price: lows[i], type: "LOW" });
     }
     return swings;
 }
 
-function detectFVG(ohlc: OHLCV[]): { index: number, type: "BULLISH" | "BEARISH", top: number, bottom: number }[] {
-    const fvgs: { index: number, type: "BULLISH" | "BEARISH", top: number, bottom: number }[] = [];
-    for (let i = 2; i < ohlc.length; i++) {
-        const prev = ohlc[i - 2];
-        const curr = ohlc[i - 1]; // We define FVG based on completed candles
-        const next = ohlc[i];
+interface OrderBlock {
+    index: number;
+    top: number;
+    bottom: number;
+    type: "BULLISH" | "BEARISH";
+}
 
-        // Bullish FVG: High of candle i-2 < Low of candle i
-        if (prev.high < next.low) {
-            fvgs.push({ index: i - 1, type: "BULLISH", top: next.low, bottom: prev.high });
+function findOrderBlocks(ohlcv: OHLCV[], swings: SwingPoint[]): OrderBlock[] {
+    const obs: OrderBlock[] = [];
+    for (let i = 20; i < ohlcv.length - 1; i++) {
+        const curr = ohlcv[i];
+        const prev = ohlcv[i - 1];
+
+        const recentSwings = swings.filter(s => s.index < i);
+        if (recentSwings.length < 2) continue;
+
+        const lastHigh = [...recentSwings].reverse().find(s => s.type === "HIGH");
+        const lastLow = [...recentSwings].reverse().find(s => s.type === "LOW");
+
+        if (!lastHigh || !lastLow) continue;
+
+        // Bullish BOS (Close above last swing high)
+        if (prev.close <= lastHigh.price && curr.close > lastHigh.price) {
+            let obIndex = -1;
+            // OB is the last bearish candle before the impulse
+            for (let j = i - 1; j >= lastLow.index; j--) {
+                if (ohlcv[j].close < ohlcv[j].open) { obIndex = j; break; }
+            }
+            if (obIndex !== -1) {
+                obs.push({
+                    index: obIndex,
+                    top: Math.max(ohlcv[obIndex].open, ohlcv[obIndex].close), // Body top
+                    bottom: ohlcv[obIndex].low, // Wick low
+                    type: "BULLISH"
+                });
+            }
         }
-        // Bearish FVG: Low of candle i-2 > High of candle i
-        else if (prev.low > next.high) {
-            fvgs.push({ index: i - 1, type: "BEARISH", top: prev.low, bottom: next.high });
+
+        // Bearish BOS (Close below last swing low)
+        if (prev.close >= lastLow.price && curr.close < lastLow.price) {
+            let obIndex = -1;
+            // OB is the last bullish candle before the drop
+            for (let j = i - 1; j >= lastHigh.index; j--) {
+                if (ohlcv[j].close > ohlcv[j].open) { obIndex = j; break; }
+            }
+            if (obIndex !== -1) {
+                obs.push({
+                    index: obIndex,
+                    top: ohlcv[obIndex].high, // Wick high
+                    bottom: Math.min(ohlcv[obIndex].open, ohlcv[obIndex].close), // Body bottom
+                    type: "BEARISH"
+                });
+            }
         }
     }
-    return fvgs;
+    return obs;
 }
 
 // --- ANALYZE PAIR (MODERN) ---
@@ -191,85 +240,144 @@ function analyzePair(symbol: string, klines: OHLCV[], exchange: string, link: st
     const rsi = calculateRSI(c, 14);
     const atr = calculateATR(h, l, c, 14);
 
-    // 2. Structure
+    // 2. SMC Market Structure
     const swings = findSwingPoints(h, l, 5);
-    const lastHighSwing = swings.reverse().find(s => s.type === "HIGH"); // Most recent high
-    const lastLowSwing = swings.find(s => s.type === "LOW");   // Most recent low
-    // Note: swings was reversed, so find returns the 'latest' one found in the original reversed list
+    const orderBlocks = findOrderBlocks(data, swings);
+
+    const validBullOBs = orderBlocks.filter(ob => ob.type === "BULLISH" && ob.index > len - 100);
+    const validBearOBs = orderBlocks.filter(ob => ob.type === "BEARISH" && ob.index > len - 100);
 
     // 3. Current State
     const currPrice = c[len - 1];
+    const currLow = l[len - 1];
+    const currHigh = h[len - 1];
+    const currOpen = data[len - 1].open;
     const currRSI = rsi[len - 1];
-    const prevPrice = c[len - 2];
 
-    // Check for recent Volume Spike (Institutional Footprint)
+    // EMA Alignment (Trigger) - Check last 5 candles so we don't miss the entry on slower scan cycles
+    let emaAlignmentBull = false;
+    let emaAlignmentBear = false;
+    let crossoverIdx = -1;
+    for (let i = 0; i < 5; i++) {
+        const idx = len - 1 - i;
+        if (idx < 2) continue;
+        // Bullish crossover
+        if (ema9[idx - 1] <= ema21[idx - 1] && ema9[idx] > ema21[idx]) {
+            emaAlignmentBull = true;
+            crossoverIdx = idx;
+            break;
+        }
+        // Bearish crossover
+        if (ema9[idx - 1] >= ema21[idx - 1] && ema9[idx] < ema21[idx]) {
+            emaAlignmentBear = true;
+            crossoverIdx = idx;
+            break;
+        }
+    }
+
+    // Identify if tapped into a recent Order Block
+    let tappedBullOB = false;
+    for (const ob of validBullOBs) {
+        // Price dipped into the OB zone (between top body and bottom wick)
+        if (currLow <= ob.top * 1.001 && currLow >= ob.bottom * 0.998) {
+            tappedBullOB = true; break;
+        }
+    }
+
+    let tappedBearOB = false;
+    for (const ob of validBearOBs) {
+        if (currHigh >= ob.bottom * 0.999 && currHigh <= ob.top * 1.002) {
+            tappedBearOB = true; break;
+        }
+    }
+
+    // Liquidity Sweep (Long wick rejecting the zone)
+    const currWickBull = Math.min(currPrice, currOpen) - currLow;
+    const currBodyBull = Math.abs(currPrice - currOpen) || 0.0001;
+    const isLiquiditySweepBull = currWickBull > currBodyBull * 1.2; // Slightly more inclusive
+
+    const currWickBear = currHigh - Math.max(currPrice, currOpen);
+    const currBodyBear = Math.abs(currPrice - currOpen) || 0.0001;
+    const isLiquiditySweepBear = currWickBear > currBodyBear * 1.2;
+
+    // Check for Volume Confirmation
     let volSum = 0;
     for (let i = 0; i < 20; i++) volSum += v[len - 2 - i];
     const volAvg = volSum / 20;
-    const hasVolume = v[len - 1] > volAvg * 1.5 || v[len - 2] > volAvg * 1.5;
+    const hasVolume = v[len - 1] > volAvg * 1.2 || v[len - 2] > volAvg * 1.2;
 
     let score = 0;
     const reasons: string[] = [];
     let action: "BUY" | "SELL" | null = null;
     let sl = 0, tp = 0;
 
-    // --- SETUP: BULLISH ---
-    // 1. Trend Alignment: Price > EMA200
-    const isBullTrend = currPrice > ema200[len - 1];
+    // --- STRATEGY: SMC PERFECT ENTRY (HTF + BOS + OB Pullback + Sweep + EMA) ---
 
-    // 2. Market Structure Break (BOS/ChoCh)
-    // Identify if we broke a recent High
-    // Logic: Price closed above the Last Swing High recently
-    const recentHigh = swings.find(s => s.type === "HIGH" && s.index > len - 30);
-    const brokeStructureUp = recentHigh && currPrice > recentHigh.price;
+    // 1. BUY SETUP
+    const isBullTrend = currPrice > ema200[len - 1]; // [1/5] HTF Bias
 
-    // 3. Entry Trigger: Pullback to EMA9/21 zone or Bullish Engulfing
-    const inValueZone = l[len - 1] <= ema9[len - 1] && c[len - 1] > ema21[len - 1];
-    const emaCrossoverBull = ema9[len - 2] <= ema21[len - 2] && ema9[len - 1] > ema21[len - 1];
-
-    if (isBullTrend && (brokeStructureUp || emaCrossoverBull) && hasVolume) {
+    if (isBullTrend && tappedBullOB && emaAlignmentBull) {
         action = "BUY";
-        score += 30; // Trend
-        if (brokeStructureUp) { score += 20; reasons.push("Structure Break (BOS)"); }
-        if (emaCrossoverBull) { score += 20; reasons.push("EMA 9/21 Cross"); }
-        if (hasVolume) { score += 10; reasons.push("High Vol"); }
-        if (currRSI < CONFIG.RSI_Overbought) score += 10;
+        score += 40;
+        reasons.push("HTF Bullish Bias");          // 1
+        reasons.push("Market Structure Break");   // 2 (Confirmed BOS)
+        reasons.push("Bullish OB Pullback");      // 3
+        reasons.push("EMA 9/21 Confirmation");     // 4 (Trigger)
 
-        // SL/TP Logic
-        // SL: Below recent Swing Low or ATR based
-        const recentLow = swings.find(s => s.type === "LOW" && s.index > len - 30);
-        sl = recentLow ? Math.min(recentLow.price, currPrice - atr[len - 1]) : currPrice - (atr[len - 1] * 2);
+        if (isLiquiditySweepBull) {
+            score += 35;
+            reasons.push("Liquidity Sweep Entry"); // 5
+        } else {
+            score += 15;
+        }
+
+        if (hasVolume) {
+            score += 10;
+        }
+
+        // Quality Filter: Higher score needed for the 'Perfect' entry tag
+        if (isLiquiditySweepBull && hasVolume) {
+            score += 15;
+        }
+
+        // SL below the Order Block or Swing Low safely, targeting 2R
+        sl = currPrice - (atr[len - 1] * 1.5);
         const risk = currPrice - sl;
-        tp = currPrice + (risk * 2); // 2R Fixed
+        tp = currPrice + (risk * 2);
     }
 
-    // --- SETUP: BEARISH ---
-    // 1. Trend Alignment: Price < EMA200
-    const isBearTrend = currPrice < ema200[len - 1];
+    // 2. SELL SETUP
+    const isBearTrend = currPrice < ema200[len - 1]; // [1/5] HTF Bias
 
-    // 2. Break of Structure Down
-    const recentLow = swings.find(s => s.type === "LOW" && s.index > len - 30);
-    const brokeStructureDown = recentLow && currPrice < recentLow.price;
-
-    // 3. Entry Trigger
-    const inPremiumZone = h[len - 1] >= ema9[len - 1] && c[len - 1] < ema21[len - 1];
-    const emaCrossoverBear = ema9[len - 2] >= ema21[len - 2] && ema9[len - 1] < ema21[len - 1];
-
-    if (isBearTrend && (brokeStructureDown || emaCrossoverBear) && hasVolume && !action) {
+    if (isBearTrend && tappedBearOB && emaAlignmentBear && !action) {
         action = "SELL";
-        score += 30;
-        if (brokeStructureDown) { score += 20; reasons.push("Structure Break (BOS)"); }
-        if (emaCrossoverBear) { score += 20; reasons.push("EMA 9/21 Cross"); }
-        if (hasVolume) { score += 10; reasons.push("High Vol"); }
-        if (currRSI > CONFIG.RSI_Oversold) score += 10;
+        score += 40;
+        reasons.push("HTF Bearish Bias");         // 1
+        reasons.push("Market Structure Break");   // 2
+        reasons.push("Bearish OB Pullback");      // 3
+        reasons.push("EMA 9/21 Confirmation");     // 4
 
-        const recentHighSwap = swings.find(s => s.type === "HIGH" && s.index > len - 30);
-        sl = recentHighSwap ? Math.max(recentHighSwap.price, currPrice + atr[len - 1]) : currPrice + (atr[len - 1] * 2);
+        if (isLiquiditySweepBear) {
+            score += 35;
+            reasons.push("Liquidity Sweep Entry"); // 5
+        } else {
+            score += 15;
+        }
+
+        if (hasVolume) {
+            score += 10;
+        }
+
+        if (isLiquiditySweepBear && hasVolume) {
+            score += 15;
+        }
+
+        sl = currPrice + (atr[len - 1] * 1.5);
         const risk = sl - currPrice;
         tp = currPrice - (risk * 2);
     }
 
-    if (!action || score < 60) return null;
+    if (!action || score < 50) return null; // Relaxed filter to show valid setups
 
     // Calculate RR
     const risk = Math.abs(currPrice - sl);
@@ -277,6 +385,13 @@ function analyzePair(symbol: string, klines: OHLCV[], exchange: string, link: st
     const rr = risk === 0 ? 0 : reward / risk;
 
     if (rr < 1) return null;
+
+    // Use exact crossover time if found, otherwise now (aligned to bar start)
+    let crossoverTime = crossoverIdx !== -1 ? data[crossoverIdx].time : Date.now();
+    if (crossoverIdx === -1 && data.length > 1) {
+        const barInterval = data[1].time - data[0].time;
+        crossoverTime = Math.floor(Date.now() / barInterval) * barInterval;
+    }
 
     return {
         symbol,
@@ -289,7 +404,8 @@ function analyzePair(symbol: string, klines: OHLCV[], exchange: string, link: st
         rrRatio: rr,
         score,
         reason: reasons,
-        timestamp: data[len - 1].time,
+        timestamp: Date.now(),
+        crossoverTimestamp: crossoverTime,
         status: "ACTIVE",
         currentPrice: currPrice,
         chartData: data.slice(-50),
@@ -299,7 +415,6 @@ function analyzePair(symbol: string, klines: OHLCV[], exchange: string, link: st
 
 
 const TIMEFRAME_MAP: Record<string, { main: string, htf: string }> = {
-    "5m": { main: "5m", htf: "15m" },
     "15m": { main: "15m", htf: "1h" },
     "30m": { main: "30m", htf: "2h" },
     "1h": { main: "1h", htf: "4h" },
@@ -309,7 +424,7 @@ const TIMEFRAME_MAP: Record<string, { main: string, htf: string }> = {
 };
 
 const COINBASE_GRANULARITY: Record<string, number> = {
-    "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "2h": 7200, "4h": 21600, "1d": 86400,
+    "15m": 900, "30m": 1800, "1h": 3600, "2h": 7200, "4h": 21600, "1d": 86400,
 };
 
 // --- EXCHANGE IMPLEMENTATIONS ---

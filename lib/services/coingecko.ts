@@ -82,8 +82,10 @@ export interface MASignal {
   volatility: number;
   formula: string;
   ema7: number;
+  ema25: number;
   ema99: number;
   ema7Prev: number;
+  ema25Prev: number;
   ema99Prev: number;
   crossoverStrength: number;
   volatilityTooltip?: string;
@@ -169,6 +171,48 @@ const derivativesCache: Map<string, CoinDerivativeData> = new Map();
 // Cache for signals by timeframe
 const signalsCache: Map<string, { data: MASignal[]; timestamp: number }> =
   new Map();
+
+// Cache for Binance Futures symbols (to filter coins that are actually tradeable)
+let binanceFuturesSymbols: { symbols: Set<string>; timestamp: number } = {
+  symbols: new Set(),
+  timestamp: 0,
+};
+const FUTURES_SYMBOLS_CACHE_DURATION = 600000; // 10 minutes
+
+/**
+ * Fetch list of all Binance Futures USDT pairs
+ * Returns a Set of base symbols (e.g., "btc", "eth", "sol")
+ */
+async function fetchBinanceFuturesSymbols(): Promise<Set<string>> {
+  const now = Date.now();
+  if (binanceFuturesSymbols.symbols.size > 0 && now - binanceFuturesSymbols.timestamp < FUTURES_SYMBOLS_CACHE_DURATION) {
+    return binanceFuturesSymbols.symbols;
+  }
+
+  try {
+    const res = await fetch("https://fapi.binance.com/fapi/v1/exchangeInfo");
+    if (!res.ok) return binanceFuturesSymbols.symbols;
+
+    const data = await res.json();
+    const symbols = new Set<string>();
+
+    for (const s of data.symbols) {
+      if (s.quoteAsset === "USDT" && s.status === "TRADING" && s.contractType === "PERPETUAL") {
+        // Extract base symbol in lowercase (e.g., "BTCUSDT" → "btc")
+        const base = s.baseAsset.toLowerCase()
+          .replace(/^1000/, ""); // Handle 1000PEPE → pepe
+        symbols.add(base);
+      }
+    }
+
+    binanceFuturesSymbols = { symbols, timestamp: now };
+    console.log(`📋 Binance Futures: ${symbols.size} USDT perpetual pairs loaded`);
+    return symbols;
+  } catch (error) {
+    console.warn("⚠️ Failed to fetch Binance Futures symbols:", error);
+    return binanceFuturesSymbols.symbols;
+  }
+}
 
 /**
  * Calculate EMA (Exponential Moving Average) - PROPER IMPLEMENTATION
@@ -368,8 +412,13 @@ function calculateVolatility(prices: number[]): number {
 }
 
 /**
- * Detect ACTUAL crossover in EMA arrays
- * STRICT: Only returns crossover if it happened in the specified window
+ * Detect EMA 7 × EMA 99 Crossover
+ *
+ * CORE FORMULA:
+ *   BUY  (Golden Cross): EMA7 crosses ABOVE EMA99 — prev: EMA7 ≤ EMA99, curr: EMA7 > EMA99
+ *   SELL (Death Cross):  EMA7 crosses BELOW EMA99 — prev: EMA7 ≥ EMA99, curr: EMA7 < EMA99
+ *
+ * Fires on the exact candle where the cross happens.
  */
 export function detectCrossover(
   ema7Array: number[],
@@ -380,86 +429,51 @@ export function detectCrossover(
   candlesAgo: number;
   index: number;
   ema7At: number;
+  ema25At: number;
   ema99At: number;
   ema7Prev: number;
+  ema25Prev: number;
   ema99Prev: number;
 } {
-  const len = Math.min(ema7Array.length, ema99Array.length);
-
-  if (len < 100) {
-    return {
-      type: null,
-      candlesAgo: -1,
-      index: -1,
-      ema7At: 0,
-      ema99At: 0,
-      ema7Prev: 0,
-      ema99Prev: 0,
-    };
-  }
-
-  // Scan backwards from most recent candle
-  for (let i = len - 1; i >= Math.max(len - maxCandlesBack - 1, 99); i--) {
-    const ema7Current = ema7Array[i];
-    const ema99Current = ema99Array[i];
-    const ema7Prev = ema7Array[i - 1];
-    const ema99Prev = ema99Array[i - 1];
-
-    // Skip if EMAs not valid
-    if (
-      !ema7Current ||
-      !ema99Current ||
-      !ema7Prev ||
-      !ema99Prev ||
-      ema7Current === 0 ||
-      ema99Current === 0 ||
-      ema7Prev === 0 ||
-      ema99Prev === 0
-    ) {
-      continue;
-    }
-
-    // GOLDEN CROSS: EMA7 crosses ABOVE EMA99
-    // Previous: EMA7 was below or equal to EMA99
-    // Current: EMA7 is above EMA99
-    if (ema7Prev <= ema99Prev && ema7Current > ema99Current) {
-      return {
-        type: "BUY",
-        candlesAgo: len - 1 - i,
-        index: i,
-        ema7At: ema7Current,
-        ema99At: ema99Current,
-        ema7Prev: ema7Prev,
-        ema99Prev: ema99Prev,
-      };
-    }
-
-    // DEATH CROSS: EMA7 crosses BELOW EMA99
-    // Previous: EMA7 was above or equal to EMA99
-    // Current: EMA7 is below EMA99
-    if (ema7Prev >= ema99Prev && ema7Current < ema99Current) {
-      return {
-        type: "SELL",
-        candlesAgo: len - 1 - i,
-        index: i,
-        ema7At: ema7Current,
-        ema99At: ema99Current,
-        ema7Prev: ema7Prev,
-        ema99Prev: ema99Prev,
-      };
-    }
-  }
-
-  // No crossover found in the specified window
-  return {
-    type: null,
+  const noResult = {
+    type: null as "BUY" | "SELL" | null,
     candlesAgo: -1,
     index: -1,
     ema7At: 0,
+    ema25At: 0,
     ema99At: 0,
     ema7Prev: 0,
+    ema25Prev: 0,
     ema99Prev: 0,
   };
+
+  const len = Math.min(ema7Array.length, ema99Array.length);
+  if (len < 100) return noResult;
+
+  // Scan backwards from most recent candle
+  for (let i = len - 1; i >= Math.max(len - maxCandlesBack - 1, 99); i--) {
+    const ema7Curr = ema7Array[i];
+    const ema99Curr = ema99Array[i];
+    const ema7Prev = ema7Array[i - 1];
+    const ema99Prev = ema99Array[i - 1];
+
+    if (!ema7Curr || !ema99Curr || !ema7Prev || !ema99Prev ||
+        ema7Curr === 0 || ema99Curr === 0 || ema7Prev === 0 || ema99Prev === 0) {
+      continue;
+    }
+
+    // BUY: EMA7 crosses above EMA99 (Golden Cross)
+    if (ema7Prev <= ema99Prev && ema7Curr > ema99Curr) {
+      return { type: "BUY", candlesAgo: len - 1 - i, index: i, ema7At: ema7Curr, ema25At: 0, ema99At: ema99Curr, ema7Prev, ema25Prev: 0, ema99Prev };
+    }
+
+    // SELL: EMA7 crosses below EMA99 (Death Cross)
+    if (ema7Prev >= ema99Prev && ema7Curr < ema99Curr) {
+      return { type: "SELL", candlesAgo: len - 1 - i, index: i, ema7At: ema7Curr, ema25At: 0, ema99At: ema99Curr, ema7Prev, ema25Prev: 0, ema99Prev };
+    }
+  }
+
+  return noResult;
 }
 
 /**
@@ -551,11 +565,11 @@ export async function fetchTopCoins(): Promise<CoinGeckoMarketData[]> {
       const pageData = await response.json();
       allData.push(...pageData);
 
-      // Check if we've reached coins with volume < 15M
+      // Check if we've reached coins with volume < 100M
       // Since API returns sorted by volume desc, we can stop early to save API calls
       const lastCoin = pageData[pageData.length - 1];
-      if (lastCoin && Number(lastCoin.total_volume) < 15000000) {
-        console.log("Stopping fetch: Remaining coins have < $15M volume");
+      if (lastCoin && Number(lastCoin.total_volume) < 10000000) {
+        console.log("Stopping fetch: Remaining coins have < $10M volume");
         break;
       }
 
@@ -567,24 +581,19 @@ export async function fetchTopCoins(): Promise<CoinGeckoMarketData[]> {
 
     // Apply filters
     const filteredData = allData.filter((coin) => {
-      // 0. Volume Filter (> 15M)
+      // 0. Volume Filter (> $10M) — reduce API calls, only high-liquidity coins
       const vol = Number(coin.total_volume);
-      if (!vol || isNaN(vol) || vol < 15000000) return false;
+      if (!vol || isNaN(vol) || vol < 10000000) return false;
 
       // 1. Exclude Known Stablecoins
       if (STABLECOINS.includes(coin.id)) return false;
 
-      // 2. Exclude " pegged" assets roughly
+      // 2. Exclude "pegged" assets roughly
       if (coin.symbol.toUpperCase().endsWith('USD') || coin.name.includes('USD')) {
         if (Math.abs(coin.current_price - 1) < 0.1) return false;
       }
 
-      // 3. Minimum Volume (liquidity check)
-      if (!coin.total_volume || coin.total_volume < 100000) {
-        return false;
-      }
-
-      // 4. Must have valid price
+      // 3. Must have valid price
       if (!coin.current_price || coin.current_price <= 0) {
         return false;
       }
@@ -757,7 +766,6 @@ export async function fetchBinanceKlines(
   try {
     // Map timeframe to Binance interval
     const intervalMap: { [key: string]: string } = {
-      "5m": "5m",
       "15m": "15m",
       "1h": "1h",
       "4h": "4h",
@@ -795,8 +803,9 @@ export async function fetchBinanceKlines(
 }
 
 /**
- * Fetch OHLC data - HYBRID APPROACH
- * Try Binance first (most accurate), fallback to CoinGecko if needed
+ * Fetch OHLC data — CoinGecko ONLY (no Binance)
+ * Uses CoinGecko /ohlc endpoint for actual OHLC candles
+ * Falls back to /market_chart if /ohlc fails
  */
 async function fetchOHLCData(
   coinId: string,
@@ -810,50 +819,79 @@ async function fetchOHLCData(
     return cached.data;
   }
 
-  // Try Binance first (most accurate for listed coins)
-  const binanceSymbol = COINGECKO_TO_BINANCE[coinId];
-  if (binanceSymbol) {
-    const binanceData = await fetchBinanceKlines(binanceSymbol, timeframe);
-    if (binanceData && binanceData.length >= 100) {
-      ohlcCache.set(cacheKey, { data: binanceData, timestamp: now });
-      return binanceData;
-    }
+  const headers: HeadersInit = { Accept: "application/json" };
+  if (IS_PRO && API_KEY) {
+    headers["x-cg-pro-api-key"] = API_KEY;
   }
 
-  // Fallback: CoinGecko market_chart (less accurate but covers more coins)
+  // Map timeframe to CoinGecko OHLC days parameter
+  // /ohlc returns: 1-2 days → 30min candles, 3-30 days → 4h candles, 31-365 → 4d candles
+  // /market_chart returns: 1 day → 5min, 2-90 days → hourly, >90 days → daily
+  let ohlcDays: string;
+  let chartDays: string;
+  switch (timeframe) {
+    case "15m":
+      ohlcDays = "1";   // 30min OHLC candles for 1 day
+      chartDays = "1";  // hourly price points for 1 day
+      break;
+    case "30m":
+      ohlcDays = "1";
+      chartDays = "2";
+      break;
+    case "1h":
+      ohlcDays = "7";   // 4h OHLC candles for 7 days (~42 candles)
+      chartDays = "7";  // hourly price points for 7 days (~168 points)
+      break;
+    case "4h":
+      ohlcDays = "30";  // 4h OHLC candles for 30 days (~180 candles)
+      chartDays = "30"; // hourly points for 30 days (~720 points)
+      break;
+    case "1d":
+      ohlcDays = "365"; // 4-day OHLC candles for 365 days
+      chartDays = "90"; // daily points for 90 days
+      break;
+    default:
+      ohlcDays = "7";
+      chartDays = "7";
+  }
+
+  // Try CoinGecko /ohlc endpoint first (returns real OHLC candles)
   try {
-    let days: string;
-    switch (timeframe) {
-      case "15m":
-      case "5m":
-        days = "1";
-        break;
-      case "1h":
-        days = "7";
-        break;
-      case "4h":
-        days = "30";
-        break;
-      case "1d":
-        days = "90";
-        break;
-      default:
-        days = "7";
+    const ohlcUrl = IS_PRO
+      ? `${COINGECKO_API_BASE}/coins/${coinId}/ohlc?vs_currency=usd&days=${ohlcDays}&precision=full`
+      : `${COINGECKO_API_BASE}/coins/${coinId}/ohlc?vs_currency=usd&days=${ohlcDays}`;
+
+    const response = await fetch(ohlcUrl, { headers });
+
+    if (response.ok) {
+      const rawData = await response.json();
+
+      if (Array.isArray(rawData) && rawData.length >= 50) {
+        // CoinGecko OHLC format: [timestamp, open, high, low, close]
+        const ohlcData = rawData.map((candle: number[]) => [
+          candle[0], // timestamp
+          candle[1], // open
+          candle[2], // high
+          candle[3], // low
+          candle[4], // close
+          0,         // volume (OHLC endpoint doesn't include volume)
+        ]);
+
+        ohlcCache.set(cacheKey, { data: ohlcData, timestamp: now });
+        return ohlcData;
+      }
     }
+  } catch (error) {
+    // OHLC endpoint failed, try market_chart fallback
+  }
 
-    const headers: HeadersInit = {
-      Accept: "application/json",
-    };
+  // Fallback: CoinGecko /market_chart (price points, not real OHLC)
+  try {
+    const chartUrl = IS_PRO
+      ? `${COINGECKO_API_BASE}/coins/${coinId}/market_chart?vs_currency=usd&days=${chartDays}&precision=full`
+      : `${COINGECKO_API_BASE}/coins/${coinId}/market_chart?vs_currency=usd&days=${chartDays}`;
 
-    if (IS_PRO && API_KEY) {
-      headers["x-cg-pro-api-key"] = API_KEY;
-    }
-
-    const url = IS_PRO
-      ? `${COINGECKO_API_BASE}/coins/${coinId}/market_chart?vs_currency=usd&days=${days}&precision=full`
-      : `${COINGECKO_API_BASE}/coins/${coinId}/market_chart?vs_currency=usd&days=${days}`;
-
-    const response = await fetch(url, { headers });
+    const response = await fetch(chartUrl, { headers });
 
     if (!response.ok) {
       return null;
@@ -865,7 +903,7 @@ async function fetchOHLCData(
       return null;
     }
 
-    // Convert to OHLC format
+    // Convert price points to pseudo-OHLC format
     const ohlcData = data.prices.map((point: number[], index: number) => {
       const [timestamp, price] = point;
       const volume = data.total_volumes && data.total_volumes[index] ? data.total_volumes[index][1] : 0;
@@ -964,64 +1002,50 @@ async function processCoinWithOHLC(
     // Fetch OHLC data for this coin and timeframe
     const ohlcData = await fetchOHLCData(coin.id, timeframe);
 
-    if (!ohlcData || ohlcData.length < 100) {
+    if (!ohlcData || ohlcData.length < 40) {
       return null;
     }
 
     // Extract close prices from OHLC data
     // OHLC format: [timestamp, open, high, low, close]
-    let series = ohlcData.map((candle) => candle[4]); // close price
-
-    // 🚀 ULTRA-FRESH TRADING: Inject absolute latest price from 1-minute snapshot DB
-    // This ensures that even for 1h or 1d timeframes, the signal updates EVERY MINUTE
-    const latestPrice = coin.current_price;
-    const lastOHLCPrice = series[series.length - 1];
-    const lastOHLCTime = ohlcData[ohlcData.length - 1][0];
-    const now = Date.now();
-
-    // If the latest snapshot price is different from last candle or the candle is old,
-    // we append it as the current "live" data point.
-    // This makes the scanner reactive to minute-level moves on ANY timeframe.
-    if (latestPrice && latestPrice !== lastOHLCPrice) {
-      series.push(latestPrice);
-    }
+    // Data comes from CoinGecko /ohlc or /market_chart endpoints
+    const series = ohlcData.map((candle, index) => {
+      // Inject live price into the final incomplete candle for real-time crossover detection
+      if (index === ohlcData.length - 1 && coin.current_price) {
+        return coin.current_price;
+      }
+      return candle[4];
+    });
 
     // Filter out invalid prices
     const validPrices = series.filter((p) => p && p > 0 && !isNaN(p));
 
-    if (validPrices.length < 100) {
+    if (validPrices.length < 40) {
       return null;
     }
 
-    // Calculate EMA arrays
+    // Calculate EMA arrays (EMA 7 × EMA 99 crossover)
     const ema7Array = calculateEMAArray(validPrices, 7);
     const ema99Array = calculateEMAArray(validPrices, 99);
 
     // Validate EMA arrays
     if (
-      ema7Array.length < 100 ||
-      ema99Array.length < 100 ||
+      ema7Array.length < 40 ||
+      ema99Array.length < 40 ||
       ema7Array.length !== ema99Array.length
     ) {
       return null;
     }
 
-    // Calculate lookback based on timeframe to cover 24 hours
-    // This defines how far back we look for the "Crossover event"
-    let lookback = 288; // Default for 5m (12 * 24)
-    if (timeframe === "15m") lookback = 96;
-    if (timeframe === "30m") lookback = 48;
-    if (timeframe === "1h") lookback = 24;
-    if (timeframe === "4h") lookback = 6;
-    if (timeframe === "1d") lookback = 2;
+    // Calculate lookback based on timeframe — cover last 3 days (72h) to avoid blank table
+    let lookback = 288; // Default 15m (4 * 72h)
+    if (timeframe === "15m") lookback = 288;
+    if (timeframe === "30m") lookback = 144;
+    if (timeframe === "1h") lookback = 72;
+    if (timeframe === "4h") lookback = 18;
+    if (timeframe === "1d") lookback = 3;
 
-    // IMPORTANT: Since we added a "Live" price point, lookback should include index 0 (the new point)
-    // detectCrossover usually looks at index i and i-1. 
-    // If the crossover JUST happened because of the minute-level move, candlesAgo will be 0.
-    lookback += 1;
-
-
-    // Detect crossover in last 24h
+    // Detect EMA 7 × EMA 99 crossover
     const crossover = detectCrossover(ema7Array, ema99Array, lookback);
 
     if (!crossover.type) {
@@ -1068,11 +1092,11 @@ async function processCoinWithOHLC(
     const signalName =
       crossover.type === "BUY"
         ? crossover.candlesAgo === 0
-          ? "🟢 Golden Cross (FRESH!)"
-          : `🟢 Golden Cross (${crossover.candlesAgo} candle${crossover.candlesAgo > 1 ? "s" : ""} ago)`
+          ? "🟢 Strong Uptrend (FRESH!)"
+          : `🟢 Strong Uptrend (${crossover.candlesAgo} bar${crossover.candlesAgo > 1 ? "s" : ""} ago)`
         : crossover.candlesAgo === 0
-          ? "🔴 Death Cross (FRESH!)"
-          : `🔴 Death Cross (${crossover.candlesAgo} candle${crossover.candlesAgo > 1 ? "s" : ""} ago)`;
+          ? "🔴 Strong Downtrend (FRESH!)"
+          : `🔴 Strong Downtrend (${crossover.candlesAgo} bar${crossover.candlesAgo > 1 ? "s" : ""} ago)`;
 
     // Calculate signal score (0-100)
     let score = 50; // Base score
@@ -1169,11 +1193,19 @@ async function processCoinWithOHLC(
       : "";
     const formula = `EMA(7)=${ema7Current.toFixed(6)} | EMA(99)=${ema99Current.toFixed(6)} | Gap=${crossoverStrength.toFixed(2)}%${dataSourceTag}${futuresTag}`;
 
-    // Get the actual crossover timestamp from the candle where it occurred
-    // SAFETY: If index is out of bounds (happened on our injected point), use current time
-    const crossoverTimestamp = (crossover.index < ohlcData.length)
-      ? ohlcData[crossover.index][0]
-      : Date.now();
+    // Crossover timestamp = the candle where the alignment actually happened (matches chart)
+    const msPerBar = timeframe === "15m" ? 900000 :
+      timeframe === "30m" ? 1800000 :
+        timeframe === "1h" ? 3600000 :
+          timeframe === "4h" ? 14400000 :
+            timeframe === "1d" ? 86400000 : 900000; // default 15m
+
+    const crossoverTimestamp =
+      crossover.candlesAgo === 0
+        ? Math.floor(Date.now() / msPerBar) * msPerBar
+        : crossover.index >= 0 && crossover.index < ohlcData.length
+          ? ohlcData[crossover.index][0]
+          : Math.floor(Date.now() / msPerBar) * msPerBar - (crossover.candlesAgo * msPerBar);
 
     // Create signal object
     const signal: MASignal = {
@@ -1198,12 +1230,14 @@ async function processCoinWithOHLC(
       entryPrice,
       stopLoss,
       takeProfit,
-      volatility: volData.score, // Use calculated Score 0-10
+      volatility: volData.score,
       volatilityTooltip: volData.tooltip,
       formula,
       ema7: ema7Current,
+      ema25: 0,
       ema99: ema99Current,
       ema7Prev: crossover.ema7Prev,
+      ema25Prev: 0,
       ema99Prev: crossover.ema99Prev,
       crossoverStrength: Math.round(crossoverStrength * 100) / 100,
     };
@@ -1264,7 +1298,7 @@ async function processCoinWithSparkline(
       return null;
     }
 
-    // Calculate EMA arrays
+    // Calculate EMA arrays (EMA 7 × EMA 99 crossover)
     const ema7Array = calculateEMAArray(sampledPrices, 7);
     const ema99Array = calculateEMAArray(sampledPrices, 99);
 
@@ -1277,15 +1311,15 @@ async function processCoinWithSparkline(
       return null;
     }
 
-    // Calculate lookback based on timeframe to cover 24 hours
-    let lookback = 288; // Default for 5m (12 * 24)
-    if (timeframe === "15m") lookback = 96;
-    if (timeframe === "30m") lookback = 48;
-    if (timeframe === "1h") lookback = 24;
-    if (timeframe === "4h") lookback = 6;
-    if (timeframe === "1d") lookback = 2;
+    // Calculate lookback based on timeframe — cover last 3 days (72h)
+    let lookback = 288; // Default 15m (4 * 72h)
+    if (timeframe === "15m") lookback = 288;
+    if (timeframe === "30m") lookback = 144;
+    if (timeframe === "1h") lookback = 72;
+    if (timeframe === "4h") lookback = 18;
+    if (timeframe === "1d") lookback = 3;
 
-    // Detect crossover in last 24h
+    // Detect EMA 7 × EMA 99 crossover
     const crossover = detectCrossover(ema7Array, ema99Array, lookback);
 
     if (!crossover.type) {
@@ -1318,11 +1352,11 @@ async function processCoinWithSparkline(
     const signalName =
       crossover.type === "BUY"
         ? crossover.candlesAgo === 0
-          ? "🟢 Golden Cross (FRESH!)"
-          : `🟢 Golden Cross (${crossover.candlesAgo} candle${crossover.candlesAgo > 1 ? "s" : ""} ago)`
+          ? "🟢 Strong Uptrend (FRESH!)"
+          : `🟢 Strong Uptrend (${crossover.candlesAgo} bar${crossover.candlesAgo > 1 ? "s" : ""} ago)`
         : crossover.candlesAgo === 0
-          ? "🔴 Death Cross (FRESH!)"
-          : `🔴 Death Cross (${crossover.candlesAgo} candle${crossover.candlesAgo > 1 ? "s" : ""} ago)`;
+          ? "🔴 Strong Downtrend (FRESH!)"
+          : `🔴 Strong Downtrend (${crossover.candlesAgo} bar${crossover.candlesAgo > 1 ? "s" : ""} ago)`;
 
     // Calculate signal score (0-100)
     let score = 50; // Base score
@@ -1396,7 +1430,15 @@ async function processCoinWithSparkline(
       volume24h: coin.total_volume,
       marketCap: coin.market_cap,
       timestamp: Date.now(),
-      crossoverTimestamp: Date.now(),
+      crossoverTimestamp: (() => {
+        const msPerBar = timeframe === "15m" ? 900000 :
+          timeframe === "30m" ? 1800000 :
+            timeframe === "1h" ? 3600000 :
+              timeframe === "4h" ? 14400000 :
+                timeframe === "1d" ? 86400000 : 900000;
+        const nowAligned = Math.floor(Date.now() / msPerBar) * msPerBar;
+        return nowAligned - (crossover.candlesAgo * msPerBar);
+      })(),
       candlesAgo: crossover.candlesAgo,
       entryPrice,
       stopLoss,
@@ -1404,8 +1446,10 @@ async function processCoinWithSparkline(
       volatility: Math.round(volatility * 100) / 100,
       formula,
       ema7: ema7Current,
+      ema25: 0,
       ema99: ema99Current,
       ema7Prev: crossover.ema7Prev,
+      ema25Prev: 0,
       ema99Prev: crossover.ema99Prev,
       crossoverStrength: Math.round(crossoverStrength * 100) / 100,
     };
@@ -1448,8 +1492,19 @@ export async function calculateMACrossovers(
       coins = coins.slice(0, maxCoins);
     }
 
+    // Filter to ONLY coins available on Binance Futures (MANDATORY)
+    const futuresSymbols = await fetchBinanceFuturesSymbols();
+
+    if (!futuresSymbols || futuresSymbols.size === 0) {
+      console.error("❌ Critical: No Binance Futures symbols loaded. Cannot process signals safely.");
+      return [];
+    }
+
+    coins = coins.filter(coin => futuresSymbols.has(coin.symbol.toLowerCase()));
+    console.log(`   🔒 Strict Filtering: ${coins.length} Binance Futures tokens identified`);
+
     console.log(
-      `📊 Analyzing ${coins.length} coins using HYBRID approach...`,
+      `📊 Analyzing ${coins.length} coins using CoinGecko OHLC data...`,
     );
 
     // Process coins in larger batches for speed
@@ -1504,10 +1559,10 @@ export async function calculateMACrossovers(
       `   ✅ Processed ${processedCount} coins, found data for ${successCount} coins`,
     );
 
-    // Filter valid signals (Strong Quality >= 60)
+    // Filter valid signals — score >= 50 (widened from 60 to show more results)
     const signals: MASignal[] = [];
     for (const signal of results) {
-      if (signal && signal.score >= 60) {
+      if (signal && signal.score >= 50) {
         signals.push(signal);
       }
     }

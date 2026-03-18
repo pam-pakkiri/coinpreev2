@@ -6,13 +6,11 @@ import {
   Zap,
   Sun,
   Moon,
-  Settings,
   Activity,
-  TrendingUp,
-  TrendingDown,
   LogOut,
   Globe,
   Lock,
+  BookOpen,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getMarketSnapshot } from "@/app/actions";
@@ -42,7 +40,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       if (data) setSnapshot(data);
     };
     fetchSnapshot();
-    const interval = setInterval(fetchSnapshot, 30000); // Update every 30 seconds
+    const interval = setInterval(fetchSnapshot, 30000);
     return () => clearInterval(interval);
   }, [pathname]);
 
@@ -94,7 +92,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 { name: "Exchange Futures", href: "/exchange-futures" },
                 { name: "Market Overview", href: "/futures" },
                 { name: "Advanced Signals", href: "/advanced-signals" },
-                { name: "Short Reversal", href: "/short-reversal" }
+                { name: "History", href: "/history" }
               ].map((link) => (
                 <Link key={link.href} href={link.href}>
                   <Button
@@ -167,6 +165,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             <div>© 2026 Coinpree Algo Terminal</div>
             <div className="flex items-center gap-6">
               <Link href="/disclaimer" className="hover:text-primary transition-colors">Disclaimer</Link>
+              <Link href="/docs" className="hover:text-primary transition-colors">Docs</Link>
               <Link href="/terms" className="hover:text-primary transition-colors">Terms</Link>
               <Link href="/privacy" className="hover:text-primary transition-colors">Privacy</Link>
             </div>
@@ -199,11 +198,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <span className={cn("text-[10px] font-semibold uppercase tracking-tight", pathname === "/advanced-signals" ? "text-primary" : "text-muted-foreground")}>Signals</span>
             </Link>
 
-            <Link href="/short-reversal" className="flex flex-col items-center gap-1 w-full h-full justify-center">
-              <div className={cn("p-1.5 rounded-lg transition-colors", pathname === "/short-reversal" ? "bg-primary/10 text-primary" : "text-muted-foreground")}>
-                <TrendingDown size={20} />
+            <Link href="/history" className="flex flex-col items-center gap-1 w-full h-full justify-center">
+              <div className={cn("p-1.5 rounded-lg transition-colors", pathname === "/history" ? "bg-primary/10 text-primary" : "text-muted-foreground")}>
+                <BookOpen size={20} />
               </div>
-              <span className={cn("text-[10px] font-semibold uppercase tracking-tight", pathname === "/short-reversal" ? "text-primary" : "text-muted-foreground")}>Reversal</span>
+              <span className={cn("text-[10px] font-semibold uppercase tracking-tight", pathname === "/history" ? "text-primary" : "text-muted-foreground")}>History</span>
             </Link>
           </>
         ) : (

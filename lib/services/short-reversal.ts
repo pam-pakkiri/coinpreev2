@@ -72,6 +72,8 @@ export interface ShortReversalSignal {
     exchange: string;
     firstSeen?: number;
     lastUpdate?: number;
+    detectionMinute?: number;
+    timeframe?: string;
 }
 
 function calculateEMA(prices: number[], period: number): number[] {
@@ -186,7 +188,7 @@ export async function scanShortReversalSignals(timeframe: string = "1d", exchang
                     klines = await fetchBinanceKlines(symbol, timeframe) || [];
                 }
 
-                if (!klines || klines.length < 201) return;
+                if (!klines || klines.length < 50) return; // Need enough history for EMA200; Bybit/Bitget max out at 200 candles
 
                 const closes = klines.map(k => k[4]);
                 const highs = klines.map(k => k[2]);

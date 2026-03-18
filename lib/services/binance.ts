@@ -1,4 +1,4 @@
-import { MASignal, getBinanceCoinMapping, calculateEMAArray, detectCrossover, calculateVolatilityScore, fetchBinanceKlines, BINANCE_TO_COINGECKO, findCoinMetadata, fetchTopCoins } from "./coingecko";
+import { MASignal, calculateEMAArray, detectCrossover, calculateVolatilityScore, fetchBinanceKlines, BINANCE_TO_COINGECKO, findCoinMetadata, fetchTopCoins } from "./coingecko";
 
 const BINANCE_FAPI_BASE = "https://fapi.binance.com/fapi/v1";
 
@@ -126,7 +126,6 @@ export async function getBinanceFuturesSignals(
 
     // Map timeframe to Binance interval
     const intervalMap: { [key: string]: string } = {
-      "5m": "5m",
       "15m": "15m",
       "30m": "30m",
       "1h": "1h",
@@ -144,14 +143,10 @@ export async function getBinanceFuturesSignals(
     const tickers: BinanceTicker[] = await tickerRes.json();
 
     // Filter USDT pairs and sort by volume (quoteVolume is volume in USD approx)
-    // User Requirement: > 10M 24hr trading volume
     const topPairs = tickers
-      .filter(
-        (t) =>
-          t.symbol.endsWith("USDT") && parseFloat(t.quoteVolume) > 10000000,
-      )
+      .filter((t) => t.symbol.endsWith("USDT"))
       .sort((a, b) => parseFloat(b.quoteVolume) - parseFloat(a.quoteVolume))
-      .slice(0, 100); // Analyze top 100 pairs with high volume
+      .slice(0, 500);
 
     const signals: MASignal[] = [];
 
@@ -159,7 +154,7 @@ export async function getBinanceFuturesSignals(
     const batchSize = 20; // Process 20 pairs at once
     const results: (MASignal | null)[] = [];
 
-    console.log(`🚀 Analyzing ${topPairs.length} Binance Futures pairs in parallel batches...`);
+    console.log(`🚀 Analyzing ${topPairs.length} Binance Futures pairs in parallel batches (5m removed — more budget for quality TFs)...`);
 
     for (let i = 0; i < topPairs.length; i += batchSize) {
       const batch = topPairs.slice(i, i + batchSize);
@@ -174,16 +169,21 @@ export async function getBinanceFuturesSignals(
           if (!klineRes.ok) return null;
 
           const klines: BinanceKline[] = await klineRes.json();
-          // Parse closes
-          const closes = klines.map((k) => parseFloat(k[4]));
+          // Parse closes — use live price for the current incomplete candle to detect crossovers instantly
+          const closes = klines.map((k, index) => {
+            if (index === klines.length - 1) {
+              return parseFloat(pair.lastPrice) || parseFloat(k[4]);
+            }
+            return parseFloat(k[4]);
+          });
 
           // Need enough data for 99 EMA + convergence
           if (closes.length < 200) return null;
 
           const prices = closes;
-          const currentPrice = prices[prices.length - 1];
+          const currentPrice = parseFloat(pair.lastPrice) || prices[prices.length - 1];
 
-          // Calculate EMA Arrays
+          // Calculate EMA Arrays (EMA 7 × EMA 99 crossover)
           const ema7Array = calculateEMAArray(prices, 7);
           const ema99Array = calculateEMAArray(prices, 99);
 
@@ -192,13 +192,13 @@ export async function getBinanceFuturesSignals(
           // Calculate RSI
           const rsi = calculateRSI(prices, 14);
 
-          // Determine lookback (24h)
-          let lookback = 288; // Default 5m
-          if (timeframe === "15m") lookback = 96;
-          if (timeframe === "30m") lookback = 48;
-          if (timeframe === "1h") lookback = 24;
-          if (timeframe === "4h") lookback = 6;
-          if (timeframe === "1d") lookback = 2;
+          // Determine lookback (72h / 3 days) to avoid blank table when market is quiet
+          let lookback = 288; // Default 15m (4 * 72h)
+          if (timeframe === "15m") lookback = 288;
+          if (timeframe === "30m") lookback = 144;
+          if (timeframe === "1h") lookback = 72;
+          if (timeframe === "4h") lookback = 18;
+          if (timeframe === "1d") lookback = 3;
 
           // Detect Crossover
           const crossover = detectCrossover(ema7Array, ema99Array, lookback);
@@ -212,12 +212,12 @@ export async function getBinanceFuturesSignals(
           let signalName = "";
           if (signalType === "BUY") {
             signalName = crossover.candlesAgo === 0
-              ? "Golden Cross (Fresh)"
-              : `Golden Cross (${crossover.candlesAgo} candle${crossover.candlesAgo > 1 ? "s" : ""} ago)`;
+              ? "Strong Uptrend (Fresh)"
+              : `Strong Uptrend (${crossover.candlesAgo} bar${crossover.candlesAgo > 1 ? "s" : ""} ago)`;
           } else {
             signalName = crossover.candlesAgo === 0
-              ? "Death Cross (Fresh)"
-              : `Death Cross (${crossover.candlesAgo} candle${crossover.candlesAgo > 1 ? "s" : ""} ago)`;
+              ? "Strong Downtrend (Fresh)"
+              : `Strong Downtrend (${crossover.candlesAgo} bar${crossover.candlesAgo > 1 ? "s" : ""} ago)`;
           }
 
           // Crossover Strength
@@ -252,9 +252,9 @@ export async function getBinanceFuturesSignals(
             stopLoss = currentPrice * 0.95;
             takeProfit = currentPrice * 1.1;
 
-            if (signalName.includes("Golden Cross"))
-              score += 30; // Fresh cross is high value
-            else score += 10; // Trend is lower value
+            if (signalName.includes("Uptrend"))
+              score += 30; // Fresh alignment is high value
+            else score += 10;
 
             if (rsi > 50 && rsi < 70) score += 10; // Healthy momentum
 
@@ -264,7 +264,7 @@ export async function getBinanceFuturesSignals(
             stopLoss = currentPrice * 1.05;
             takeProfit = currentPrice * 0.9;
 
-            if (signalName.includes("Death Cross")) score += 30;
+            if (signalName.includes("Downtrend")) score += 30;
             else score += 10;
 
             if (rsi < 50 && rsi > 30) score += 10;
@@ -278,10 +278,7 @@ export async function getBinanceFuturesSignals(
 
           // Calculate 1h change
           let change1h = 0;
-          if (timeframe === "5m" && prices.length > 12) {
-            const oldPrice = prices[prices.length - 13];
-            change1h = ((currentPrice - oldPrice) / oldPrice) * 100;
-          } else if (timeframe === "15m" && prices.length > 4) {
+          if (timeframe === "15m" && prices.length > 4) {
             const oldPrice = prices[prices.length - 5];
             change1h = ((currentPrice - oldPrice) / oldPrice) * 100;
           } else if (timeframe === "30m" && prices.length > 2) {
@@ -292,9 +289,18 @@ export async function getBinanceFuturesSignals(
             change1h = ((currentPrice - oldPrice) / oldPrice) * 100;
           }
 
-          // Calculate accurate crossover timestamp
-          // Use the actual candle timestamp where the crossover occurred
-          const crossoverTimestamp = klines[crossover.index][0];
+          // Crossover timestamp = the candle where the alignment formed
+          // If the crossover is on the live candle (0) or practically just closed (1), use Date.now()
+          const msPerBar = interval === "15m" ? 900000 :
+              interval === "30m" ? 1800000 :
+                interval === "1h" ? 3600000 :
+                  interval === "4h" ? 14400000 :
+                    interval === "1d" ? 86400000 : 3600000;
+
+          const crossoverTimestamp =
+            crossover.candlesAgo <= 1
+              ? Math.floor(Date.now() / msPerBar) * msPerBar
+              : (klines[crossover.index]?.[0] || Math.floor(Date.now() / msPerBar) * msPerBar);
 
           const dailyData = await fetchBinanceKlines(pair.symbol, "1d");
           const volMetric = calculateVolatilityScore(dailyData, currentPrice, parseFloat(pair.quoteVolume), parseFloat(pair.priceChangePercent));
@@ -331,10 +337,12 @@ export async function getBinanceFuturesSignals(
             takeProfit,
             volatility: volMetric.score,
             volatilityTooltip: volMetric.tooltip,
-            formula: `EMA7/99 | RSI: ${Math.round(rsi)}`,
+            formula: `EMA(7)=${ema7.toFixed(6)} | EMA(99)=${ema99.toFixed(6)} | RSI: ${Math.round(rsi)}`,
             ema7,
+            ema25: 0,
             ema99,
             ema7Prev,
+            ema25Prev: 0,
             ema99Prev,
             crossoverStrength,
           } as MASignal;
@@ -352,7 +360,7 @@ export async function getBinanceFuturesSignals(
       }
     }
 
-    const validSignals = results.filter((s): s is MASignal => s !== null && s.score >= 60);
+    const validSignals = results.filter((s): s is MASignal => s !== null && s.score >= 50);
 
     // Sort
     // Sort by Time (Newest First) as requested

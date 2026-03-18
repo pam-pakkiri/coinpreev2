@@ -11,7 +11,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
 
     useEffect(() => {
         const auth = localStorage.getItem("coinpree_auth");
-        const publicPages = ["/login", "/signup", "/"];
+        const publicPages = ["/login", "/signup", "/", "/docs", "/privacy", "/terms", "/disclaimer"];
 
         if (publicPages.includes(pathname)) {
             setIsAuthenticated(auth === "true");
@@ -35,7 +35,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
         );
     }
 
-    if (!isAuthenticated && !["/login", "/signup", "/"].includes(pathname)) {
+    if (!isAuthenticated && !["/login", "/signup", "/", "/docs", "/privacy", "/terms", "/disclaimer"].includes(pathname)) {
         return null;
     }
 
