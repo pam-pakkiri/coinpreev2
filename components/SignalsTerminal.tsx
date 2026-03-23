@@ -4,7 +4,6 @@ import * as React from "react";
 import Link from "next/link";
 import { useState, useEffect, useRef, memo, useMemo } from "react";
 import {
-  Zap,
   TrendingUp,
   TrendingDown,
   Activity,
@@ -15,10 +14,10 @@ import {
   Calculator,
   RefreshCw,
   HelpCircle,
-  Clock,
   Bell,
   BellOff,
   Download,
+  Lock,
 } from "lucide-react";
 import { useAlertSystem } from "@/lib/hooks/useAlertSystem";
 import { cn } from "@/lib/utils";
@@ -40,8 +39,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 import { Skeleton } from "@/components/ui/skeleton";
-import { getMACrossoverSignals, getSignalHistoryAction } from "@/app/actions";
-import ExcelJS from "exceljs";
+import { getBinanceFuturesSignalsAction, getSignalHistoryAction } from "@/app/actions";
 
 // --- DATA TYPE ---
 export interface SignalData {
@@ -102,7 +100,7 @@ const FormatPercent = ({ val }: { val: number }) => {
 
 const HeaderTooltip = ({ title, content, align = "left" }: { title: string, content: string, align?: "left" | "right" | "center" }) => (
   <div className={cn("flex items-center gap-1.5", align === "right" && "justify-end", align === "center" && "justify-center")}>
-    <span>{title}</span>
+    <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">{title}</span>
     <TooltipProvider delayDuration={0}>
       <Tooltip>
         <TooltipTrigger asChild>
@@ -115,6 +113,16 @@ const HeaderTooltip = ({ title, content, align = "left" }: { title: string, cont
     </TooltipProvider>
   </div>
 );
+
+// Shared clock — one interval for all rows instead of one per row
+function useSharedClock() {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(id);
+  }, []);
+  return now;
+}
 
 // --- ROW COMPONENT ---
 const SignalRow = memo(
@@ -131,52 +139,34 @@ const SignalRow = memo(
   }) => {
     const isBuy = coin.signalType === "BUY";
     const isSell = coin.signalType === "SELL";
-    const displayPrice = coin.currentPrice || coin.price || 0;
+    const displayPrice = coin.entryPrice || coin.currentPrice || coin.price || 0;
 
-    // Client-only state to prevent hydration mismatch
-    const [mounted, setMounted] = useState(false);
-    const [currentTime, setCurrentTime] = useState(0);
+    const currentTime = useSharedClock();
 
-    useEffect(() => {
-      setMounted(true);
-      setCurrentTime(Date.now());
-
-      // Update time every 15 seconds for freshness indicator
-      const interval = setInterval(() => {
-        setCurrentTime(Date.now());
-      }, 15000);
-
-      return () => clearInterval(interval);
-    }, []);
-
-    // Smart time display (client-safe)
+    // Smart time display
     const crossoverTimestamp = coin.crossoverTimestamp || coin.timestamp || 0;
-    const timeSinceCrossover = mounted ? currentTime - crossoverTimestamp : 0;
+    const timeSinceCrossover = currentTime - crossoverTimestamp;
     const isFresh = timeSinceCrossover < 5 * 60 * 1000; // 5 minutes
 
     // Format relative time (e.g., "2m ago", "3h ago", "1d ago")
-    const relativeTime = mounted
-      ? (() => {
-        const mins = Math.floor(timeSinceCrossover / 60000);
-        if (mins < 1) return "Just now";
-        if (mins < 60) return `${mins}m ago`;
-        const hrs = Math.floor(mins / 60);
-        if (hrs < 24) return `${hrs}h ago`;
-        const days = Math.floor(hrs / 24);
-        return `${days}d ago`;
-      })()
-      : "...";
+    const relativeTime = (() => {
+      const mins = Math.floor(timeSinceCrossover / 60000);
+      if (mins < 1) return "Just now";
+      if (mins < 60) return `${mins}m ago`;
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 24) return `${hrs}h ago`;
+      const days = Math.floor(hrs / 24);
+      return `${days}d ago`;
+    })();
 
-    // Format absolute date/time with seconds precision
-    const crossoverDateTime = mounted
-      ? new Date(crossoverTimestamp).toLocaleString([], {
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      })
-      : "";
+    // Format: "Mar 19, 09:29 AM"
+    const crossoverDateTime = new Date(crossoverTimestamp).toLocaleString("en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    });
 
     const coinName = coin.name || coin.fullData?.name || coin.symbol;
     const coinImage = coin.image || coin.fullData?.image || "";
@@ -240,18 +230,9 @@ const SignalRow = memo(
               {isBuy ? "BUY" : isSell ? "SELL" : "NEUTRAL"}
             </Badge>
 
-            <div className="flex flex-col gap-0.5">
-              <span className={cn(
-                "text-[11px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 w-fit",
-                isFresh
-                  ? "bg-primary/10 text-primary"
-                  : "bg-muted/50 text-muted-foreground"
-              )}>
-                <Clock className="w-2.5 h-2.5" />
-                {crossoverDateTime}
-              </span>
-              <span className="text-[10px] text-muted-foreground pl-1">{relativeTime}</span>
-            </div>
+            <span className="text-[11px] text-muted-foreground font-medium">
+              {crossoverDateTime}
+            </span>
           </div>
         </TableCell>
 
@@ -277,13 +258,17 @@ const SignalRow = memo(
         </TableCell>
 
         <TableCell className="text-right">
-          <div className="flex flex-col items-end gap-1">
+          <div className="flex flex-col items-end gap-0.5">
             <span className="text-[14px] font-bold text-foreground tabular-nums" suppressHydrationWarning>
-              $
-              {displayPrice < 1
-                ? displayPrice.toFixed(6)
-                : displayPrice.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}
+              ${coin.entryPrice
+                ? (coin.entryPrice < 1 ? coin.entryPrice.toFixed(6) : coin.entryPrice.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ","))
+                : (displayPrice < 1 ? displayPrice.toFixed(6) : displayPrice.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ","))
+              }
             </span>
+            <div className="flex items-center gap-0.5 text-muted-foreground/50">
+              <Lock size={9} />
+              <span className="text-[9px] font-black uppercase tracking-widest">Locked</span>
+            </div>
           </div>
         </TableCell>
 
@@ -580,7 +565,7 @@ function SignalsTerminal({
         setRefreshing(true);
       }
 
-      const action = fetchAction || getMACrossoverSignals;
+      const action = fetchAction || getBinanceFuturesSignalsAction;
       // @ts-ignore - Dynamic dispatch
       const newData = await action(timeframe);
 
@@ -591,17 +576,14 @@ function SignalsTerminal({
 
       const now = Date.now();
 
-      // Dedup key = coinId + signalType + timeframe + crossoverTimestamp (candle open time).
-      // This is stable across polls: the same crossover on the same candle always
-      // produces the same key, so it never duplicates. A NEW crossover on a later
-      // candle has a different crossoverTimestamp and gets a new key.
+      // Dedup key = coinId + signalType + timeframe (NO timestamp).
+      // One slot per coin per direction per timeframe.
+      // - Same direction (BUY→BUY): latest crossover REPLACES the old entry.
+      // - Different direction (BUY→SELL): separate slot — both shown simultaneously.
       const existingMap = new Map<string, SignalData>();
-      // Use ref to always have fresh signals regardless of closure age.
-      // Strict timeframe filter — signals from other timeframes are never mixed in.
       signalsRef.current.forEach(s => {
         if (s.timeframe !== timeframe) return;
-        const crossTime = s.crossoverTimestamp || s.timestamp || 0;
-        const key = `${s.coinId}-${s.signalType}-${timeframe}-${crossTime}`;
+        const key = `${s.coinId}-${s.signalType}-${timeframe}`;
         existingMap.set(key, s);
       });
 
@@ -609,20 +591,31 @@ function SignalsTerminal({
 
       for (const s of newData) {
         const crossTime = s.crossoverTimestamp || s.timestamp || now;
-        const key = `${s.coinId}-${s.signalType}-${s.timeframe || timeframe}-${crossTime}`;
+        const key = `${s.coinId}-${s.signalType}-${s.timeframe || timeframe}`;
+        const existing = existingMap.get(key);
 
-        if (!existingMap.has(key)) {
-          // Genuinely new crossover event — add it with the exact price at detection time
+        if (!existing) {
+          // Brand new coin+direction combo — add it
           newIds.add(key);
           existingMap.set(key, {
             ...s,
-            timeframe: s.timeframe || timeframe, // always stamp with current TF
+            timeframe: s.timeframe || timeframe,
+            crossoverTimestamp: crossTime,
+            firstSeen: now,
+            lastUpdate: now,
+          });
+        } else if (crossTime !== (existing.crossoverTimestamp || existing.timestamp || 0)) {
+          // Same direction but a newer crossover candle — replace with fresh data
+          newIds.add(key);
+          existingMap.set(key, {
+            ...s,
+            timeframe: s.timeframe || timeframe,
             crossoverTimestamp: crossTime,
             firstSeen: now,
             lastUpdate: now,
           });
         }
-        // Same candle crossover already recorded — keep original data exactly, no update
+        // Exact same crossover already recorded — keep original, no update
       }
 
       // Sort newest crossover first
@@ -643,14 +636,19 @@ function SignalsTerminal({
 
         if (!isInitialLoad) {
           const firstNew = allSignals.find(s => {
-            const crossTime = s.crossoverTimestamp || s.timestamp || 0;
-            return newIds.has(`${s.coinId}-${s.signalType}-${s.timeframe || timeframe}-${crossTime}`);
+            return newIds.has(`${s.coinId}-${s.signalType}-${s.timeframe || timeframe}`);
           });
           if (firstNew) {
-            console.log(`🔔 New signal: ${firstNew.symbol} ${firstNew.signalType} on ${firstNew.timeframe || timeframe}`);
+            const tf = (firstNew.timeframe || timeframe).toUpperCase();
+            const price = firstNew.currentPrice.toFixed(firstNew.currentPrice < 1 ? 6 : 2);
+            console.log(`🔔 New signal: ${firstNew.symbol} ${firstNew.signalType} on ${tf}`);
             triggerAlert(
-              `New Signal: ${firstNew.symbol}`,
-              `${firstNew.signalType} on ${firstNew.timeframe || timeframe} at $${firstNew.currentPrice.toFixed(4)}`
+              `${firstNew.signalType === "BUY" ? "🟢" : "🔴"} ${firstNew.symbol} — ${firstNew.signalType}`,
+              `Timeframe: ${tf}  |  Price: $${price}`,
+              title,
+              tf,
+              firstNew.symbol,
+              firstNew.signalType as "BUY" | "SELL",
             );
           }
         }
@@ -724,6 +722,7 @@ function SignalsTerminal({
 
   const exportToExcel = async (data: SignalData[], fileName: string) => {
     try {
+      const ExcelJS = (await import("exceljs")).default;
       const wb = new ExcelJS.Workbook();
 
       const addSheet = (sheetData: Record<string, unknown>[], sheetName: string) => {
@@ -1203,9 +1202,18 @@ function SignalsTerminal({
                         </div>
                       </div>
                       <div className="flex flex-col items-end">
-                        <span className="text-[15px] font-bold text-foreground" suppressHydrationWarning>
-                          ${coin.currentPrice < 1 ? coin.currentPrice.toFixed(6) : coin.currentPrice.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}
-                        </span>
+                        <div className="flex flex-col items-end gap-0.5">
+                          <span className="text-[15px] font-bold text-foreground" suppressHydrationWarning>
+                            ${coin.entryPrice
+                              ? (coin.entryPrice < 1 ? coin.entryPrice.toFixed(6) : coin.entryPrice.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ","))
+                              : (coin.currentPrice < 1 ? coin.currentPrice.toFixed(6) : coin.currentPrice.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ","))
+                            }
+                          </span>
+                          <div className="flex items-center gap-0.5 text-muted-foreground/50">
+                            <Lock size={9} />
+                            <span className="text-[9px] font-bold uppercase tracking-widest">Locked</span>
+                          </div>
+                        </div>
                         <FormatPercent val={coin.change24h} />
                       </div>
                     </div>
@@ -1225,7 +1233,7 @@ function SignalsTerminal({
                       <div className="flex flex-col gap-1">
                         <span className="text-[10px] text-muted-foreground font-bold uppercase">Detection Time</span>
                         <span className="text-[11px] font-bold tabular-nums">
-                          {new Date(coin.crossoverTimestamp || coin.timestamp).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                          {new Date(coin.crossoverTimestamp || coin.timestamp).toLocaleString("en-US", { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })}
                         </span>
                       </div>
                     </div>
@@ -1239,8 +1247,8 @@ function SignalsTerminal({
               <Table>
                 <TableHeader>
                   <TableRow className="bg-muted/30 border-border/50">
-                    <TableHead className="w-10 text-center">#</TableHead>
-                    <TableHead className="w-[180px]">Coin</TableHead>
+                    <TableHead className="w-10 text-center text-[11px] font-bold uppercase tracking-widest text-muted-foreground">#</TableHead>
+                    <TableHead className="w-[180px] text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Coin</TableHead>
                     <TableHead>
                       <HeaderTooltip title="Signal & Timing" content="Type of crossover (Golden/Death) and when it was first detected." />
                     </TableHead>
@@ -1248,7 +1256,7 @@ function SignalsTerminal({
                       <HeaderTooltip title="Score" content="Algo score (0-100) based on trend strength, RSI, and volatility." />
                     </TableHead>
                     <TableHead className="text-right">
-                      <HeaderTooltip title="Price" content="Current market price in USDT (Futures) or USD (Spot)." align="right" />
+                      <HeaderTooltip title="Crossover Price" content="Exact candle close price at the moment of EMA crossover detection." align="right" />
                     </TableHead>
                     <TableHead className="text-right">
                       <HeaderTooltip title="1H" content="Price change in the last 1 hour." align="right" />

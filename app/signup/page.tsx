@@ -49,6 +49,7 @@ export default function SignupPage() {
                     <span className="text-white font-black text-lg tracking-tight">
                         COIN<span className="text-[#0ecb81]">PREE</span>
                     </span>
+                    <span className="text-[9px] font-bold text-[#0ecb81]/60 border border-[#0ecb81]/20 rounded px-1.5 py-0.5 uppercase tracking-widest">v2.0</span>
                 </div>
 
                 <div className="mb-8 text-center">

@@ -1,16 +1,8 @@
 "use server";
 
-import {
-  calculateMACrossovers,
-  fetchTopCoins,
-} from "@/lib/services/coingecko";
-import type { MASignal } from "@/lib/services/coingecko";
-import { getAdvancedSignalsAction as getAdvancedSignalsService } from "@/lib/services/advanced-algo";
-import type { Timeframe } from "@/lib/services/advanced-algo";
-import { scanShortReversalSignals } from "@/lib/services/short-reversal";
+import type { MASignal } from "@/lib/services/binance";
 import { withCache } from "@/lib/utils/cache";
 import db from "@/lib/db";
-import bcrypt from "bcryptjs";
 
 // ═══════════════════════════════════════════════════════
 // SIGNAL HISTORY - Save & Query from SQLite
@@ -178,87 +170,6 @@ export async function getSignalHistoryStats() {
   }
 }
 
-/**
- * Export signal history as formatted CSV string
- */
-export async function exportSignalHistoryCSV(
-  fromDate: string,
-  toDate: string,
-  signalType?: string,
-  timeframe?: string,
-  source?: string
-): Promise<string> {
-  const rows: any[] = await getSignalHistory(fromDate, toDate, signalType, timeframe, source);
-
-  if (rows.length === 0) return "";
-
-  const headers = [
-    "#",
-    "Date",
-    "Time",
-    "Source",
-    "Symbol",
-    "Name",
-    "Signal",
-    "Timeframe",
-    "Score",
-    "Price (USD)",
-    "Entry Price",
-    "Stop Loss",
-    "Take Profit",
-    "1H %",
-    "24H %",
-    "7D %",
-    "Volume 24H",
-    "Market Cap",
-    "EMA 7",
-    "EMA 25",
-    "EMA 99",
-    "Strength %",
-    "Volatility",
-    "Bars Ago",
-    "Signal Name",
-  ];
-
-  const csvRows = rows.map((r: any, i: number) => {
-    const dt = new Date(r.detected_at);
-    const date = dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
-    const time = dt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true });
-    const SOURCE_LABELS: Record<string, string> = { market_overview: "Market Overview", bear_watch: "Short Reversal", advanced: "Advanced Signals" };
-    const sourceName = SOURCE_LABELS[r.source] ?? r.source ?? "Market Overview";
-
-    return [
-      i + 1,
-      date,
-      time,
-      sourceName,
-      r.symbol,
-      `"${(r.name || "").replace(/"/g, "'")}"`,
-      r.signal_type,
-      r.timeframe,
-      r.score,
-      r.current_price?.toFixed(6) || "",
-      r.entry_price?.toFixed(6) || "",
-      r.stop_loss?.toFixed(6) || "",
-      r.take_profit?.toFixed(6) || "",
-      r.change_1h?.toFixed(2) || "0",
-      r.change_24h?.toFixed(2) || "0",
-      r.change_7d?.toFixed(2) || "0",
-      r.volume_24h ? Math.round(r.volume_24h) : 0,
-      r.market_cap ? Math.round(r.market_cap) : 0,
-      r.ema7?.toFixed(8) || "",
-      r.ema25?.toFixed(8) || "",
-      r.ema99?.toFixed(8) || "",
-      r.crossover_strength?.toFixed(2) || "",
-      r.volatility?.toFixed(2) || "",
-      r.candles_ago ?? "",
-      `"${(r.signal_name || "").replace(/"/g, "'")}"`,
-    ].join(",");
-  });
-
-  return [headers.join(","), ...csvRows].join("\n");
-}
-
 // ═══════════════════════════════════════════════════════
 // MARKET DATA ACTIONS
 // ═══════════════════════════════════════════════════════
@@ -270,8 +181,8 @@ export async function exportSignalHistoryCSV(
 export async function getMarketSnapshot() {
   return withCache("market_snapshot_fast", async () => {
     try {
-      // Use FAST mode (limit 40 coins) for dashboard stats
-      const signals = await calculateMACrossovers("1h", 40);
+      const { getBinanceFuturesSignals } = await import("@/lib/services/binance");
+      const signals = await getBinanceFuturesSignals("1h");
 
       // Calculate aggregate statistics from signals
       const totalCoins = signals.length;
@@ -308,9 +219,11 @@ export async function getMarketSnapshot() {
  * Pull recent signals from DB as a fallback when the live scan returns nothing.
  * Maps DB rows back to the MASignal shape the frontend expects.
  */
+const MIN_VOLUME = 50000000; // $50M — must match binance.ts filter
+
 function recentSignalsFromDB(timeframe: string, limit: number = 50, source?: string): MASignal[] {
   try {
-    let query = `SELECT * FROM signal_history WHERE timeframe = ?`;
+    let query = `SELECT * FROM signal_history WHERE timeframe = ? AND volume_24h >= ${MIN_VOLUME}`;
     const params: any[] = [timeframe];
     if (source) {
       query += ` AND source = ?`;
@@ -359,69 +272,6 @@ function recentSignalsFromDB(timeframe: string, limit: number = 50, source?: str
 }
 
 /**
- * Get MA crossover signals (CoinGecko with Binance Spot hybrid).
- * Falls back to recent DB signals when the live scan returns nothing.
- */
-export async function getMACrossoverSignals(timeframe: string = "1h") {
-  try {
-    const signals = await calculateMACrossovers(timeframe);
-    if (signals.length > 0) {
-      await saveSignalsToDB(signals, "market_overview");
-      return signals;
-    }
-
-    // Live scan returned nothing — fall back to recent DB signals
-    console.log(`ℹ️ Live scan empty for ${timeframe} — loading recent signals from DB`);
-    return recentSignalsFromDB(timeframe, 50, "market_overview");
-  } catch (error) {
-    console.error("Error fetching MA crossover signals:", error);
-    return recentSignalsFromDB(timeframe, 50, "market_overview");
-  }
-}
-
-/**
- * Get COMBINED signals from both Binance Futures AND CoinGecko/Spot
- * Merges both sources for maximum coverage
- */
-export async function getCombinedSignals(timeframe: string = "1h") {
-  try {
-    console.log(
-      `🔄 Fetching combined signals (Binance Futures + CoinGecko/Spot) for ${timeframe}...`,
-    );
-
-    // Fetch from both sources in parallel
-    const [futuresSignals, spotSignals] = await Promise.all([
-      getBinanceFuturesSignalsAction(timeframe),
-      calculateMACrossovers(timeframe),
-    ]);
-
-    // Combine signals
-    const allSignals: MASignal[] = [...futuresSignals, ...spotSignals];
-
-    // Remove duplicates (same symbol)
-    const seenSymbols = new Set<string>();
-    const uniqueSignals = allSignals.filter((signal) => {
-      if (seenSymbols.has(signal.symbol)) {
-        return false; // Skip duplicate
-      }
-      seenSymbols.add(signal.symbol);
-      return true;
-    });
-
-    // Sort by score (highest first), then by freshness
-    uniqueSignals.sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score;
-      return a.candlesAgo - b.candlesAgo;
-    });
-
-    return uniqueSignals;
-  } catch (error) {
-    console.error("Error fetching combined signals:", error);
-    return [];
-  }
-}
-
-/**
  * Get Binance Futures MA crossover signals.
  * Falls back to recent DB signals when the live scan returns nothing.
  */
@@ -429,12 +279,14 @@ export async function getBinanceFuturesSignalsAction(timeframe: string = "1h") {
   try {
     const { getBinanceFuturesSignals } = await import("@/lib/services/binance");
     const signals = await getBinanceFuturesSignals(timeframe);
-    if (signals.length > 0) {
-      await saveSignalsToDB(signals, "exchange_futures");
-      return signals;
+    // Final hard gate — only $50M+ coins ever reach the frontend
+    const clean = signals.filter(s => s.volume24h >= MIN_VOLUME);
+    if (clean.length > 0) {
+      await saveSignalsToDB(clean, "exchange_futures");
+      return clean;
     }
 
-    // Live scan returned nothing — fall back to recent DB signals
+    // Live scan returned nothing — fall back to DB (already volume-filtered by query)
     console.log(`ℹ️ Binance scan empty for ${timeframe} — loading recent signals from DB`);
     return recentSignalsFromDB(timeframe, 50, "exchange_futures");
   } catch (error) {
@@ -443,197 +295,3 @@ export async function getBinanceFuturesSignalsAction(timeframe: string = "1h") {
   }
 }
 
-/**
- * Save Advanced Signals terminal entries to the database.
- * One row per (coin_id, signal_type, timeframe) — updates when signal score/timestamp changes.
- */
-export async function saveAdvancedSignalsToDB(signals: any[], timeframe: string) {
-  if (!signals || signals.length === 0) return;
-
-  const scanMinute = Math.floor(Date.now() / 60000) * 60000;
-
-  const stmt = db.prepare(`
-    INSERT INTO signal_history (
-      coin_id, symbol, name, image, signal_type, signal_name, timeframe,
-      score, price, current_price, entry_price, stop_loss, take_profit, formula,
-      crossover_timestamp, detected_at, source, scan_minute
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(coin_id, signal_type, timeframe) DO UPDATE SET
-      signal_name         = excluded.signal_name,
-      score               = excluded.score,
-      price               = excluded.price,
-      current_price       = excluded.current_price,
-      entry_price         = excluded.entry_price,
-      stop_loss           = excluded.stop_loss,
-      take_profit         = excluded.take_profit,
-      formula             = excluded.formula,
-      crossover_timestamp = excluded.crossover_timestamp,
-      detected_at         = excluded.detected_at,
-      scan_minute         = excluded.scan_minute
-  `);
-
-  const insertMany = db.transaction((sigs: any[]) => {
-    const seenThisBatch = new Set<string>();
-    for (const s of sigs) {
-      const coinId = s.symbol.toLowerCase() + "_adv";
-      const key = `${coinId}|${s.type}|${timeframe}`;
-      if (seenThisBatch.has(key)) continue;
-      seenThisBatch.add(key);
-
-      const crossoverTs = s.crossoverTimestamp || s.timestamp || Date.now();
-      stmt.run(
-        coinId, s.symbol, s.symbol, s.image || "",
-        s.type,
-        s.reason ? s.reason.join(", ") : "Advanced Signal",
-        timeframe,
-        s.score || 0,
-        s.currentPrice || 0, s.currentPrice || 0,
-        s.entryPrice || 0, s.stopLoss || 0, s.takeProfit || 0,
-        s.link || "",
-        crossoverTs, Date.now(), "advanced", scanMinute
-      );
-    }
-  });
-
-  try {
-    insertMany(signals);
-  } catch (error) {
-    console.warn("⚠️ Error saving advanced signals to DB:", error);
-  }
-}
-
-/**
- * Save Bear Watch (Short Reversal) signals to signal_history.
- * Every detected signal is a new log entry.
- */
-async function saveShortReversalSignalsToDB(signals: any[], timeframe: string) {
-  if (!signals || signals.length === 0) return;
-
-  const scanMinute = Math.floor(Date.now() / 60000) * 60000;
-  const seenThisScan = new Set<string>();
-
-  const stmt = db.prepare(`
-    INSERT INTO signal_history (
-      coin_id, symbol, name, image, signal_type, signal_name, timeframe,
-      score, price, current_price, entry_price, stop_loss, take_profit,
-      crossover_timestamp, detected_at, source, scan_minute
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  const insertMany = db.transaction((sigs: any[]) => {
-    for (const s of sigs) {
-      const exhaustionTs = s.exhaustionCandle?.timestamp || s.timestamp || Date.now();
-      const dedupKey = `${s.coinId || s.symbol}|SELL|${exhaustionTs}|${scanMinute}`;
-      if (seenThisScan.has(dedupKey)) continue;
-      seenThisScan.add(dedupKey);
-
-      stmt.run(
-        s.coinId || s.symbol?.toLowerCase(),
-        s.symbol,
-        s.name || s.symbol,
-        s.image || "",
-        "SELL",  // Bear Watch is always a short/reversal signal
-        `Bear Watch: ${s.setup || "POTENTIAL"} (${s.exchange || ""})`,
-        timeframe,
-        s.setup === "CONFIRMED" ? 80 : 60, // Score based on confirmation
-        s.price || 0,
-        s.price || 0,
-        s.entryPrice || 0,
-        s.stopLoss || 0,
-        s.takeProfit || 0,
-        exhaustionTs,
-        Date.now(),
-        "bear_watch",
-        scanMinute
-      );
-    }
-  });
-
-  try {
-    insertMany(signals);
-    console.log(`📝 Logged ${signals.length} bear_watch signals to history (scan_minute: ${new Date(scanMinute).toISOString()})`);
-  } catch (error) {
-    console.warn("⚠️ Error saving bear_watch signals to DB:", error);
-  }
-}
-
-export async function getAdvancedSignalsAction(exchangeId?: string, timeframe: string = "15m") {
-  const signals = await getAdvancedSignalsService(exchangeId, timeframe);
-  if (signals.length > 0) {
-    await saveAdvancedSignalsToDB(signals, timeframe);
-  }
-  return signals;
-}
-
-export async function getShortReversalSignalsAction(timeframe: Timeframe = "1h", exchange: string = "binance", limit: number = 80) {
-  return withCache(`short_reversal_${timeframe}_${exchange}_${limit}`, async () => {
-    try {
-      const signals = await scanShortReversalSignals(timeframe, exchange, limit);
-      const withTf = signals.map(s => ({ ...s, timeframe }));
-      // Save Bear Watch signals as new log entries
-      if (withTf.length > 0) {
-        await saveShortReversalSignalsToDB(withTf, timeframe);
-      }
-      return withTf;
-    } catch (error) {
-      console.error("Error in getShortReversalSignalsAction:", error);
-      return [];
-    }
-  }, 60000, true);
-}
-
-export async function getTop10Coins() {
-  return withCache("top_10_coins_persist", async () => {
-    try {
-      const coins = await fetchTopCoins();
-      return coins.slice(0, 10);
-    } catch (error) {
-      console.error("Error fetching top 10 coins:", error);
-      return [];
-    }
-  }, 300000, true);
-}
-
-export async function getLandingPageData() {
-  return withCache("landing_page_data_persist", async () => {
-    try {
-      const [marketStats, top10Coins, reversals] = await Promise.all([
-        getMarketSnapshot(),
-        getTop10Coins(),
-        getShortReversalSignalsAction("1d", "binance", 40)
-      ]);
-
-      return {
-        stats: marketStats,
-        topCoins: top10Coins,
-        reversalCount: reversals.length,
-        timestamp: Date.now()
-      };
-    } catch (error) {
-      console.error("Error fetching landing page data:", error);
-      return null;
-    }
-  }, 30000, true);
-}
-
-export async function registerUser(formData: any) {
-  const { name, email, password } = formData;
-
-  try {
-    const existingUser = db.prepare("SELECT * FROM users WHERE email = ?").get(email);
-    if (existingUser) {
-      return { error: "User already exists" };
-    }
-
-    const hashedPassword = await bcrypt.hash(password, 10);
-    const userId = Math.random().toString(36).substring(2, 15);
-
-    db.prepare("INSERT INTO users (id, name, email, password, created_at) VALUES (?, ?, ?, ?, ?)")
-      .run(userId, name, email, hashedPassword, Date.now());
-
-    return { success: true };
-  } catch (error) {
-    console.error("Error registering user:", error);
-    return { error: "Failed to register user" };
-  }
-}

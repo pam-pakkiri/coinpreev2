@@ -40,23 +40,55 @@ export function useAlertSystem(pageKey: string) {
         });
     }, [storageKey]);
 
-    const triggerAlert = useCallback((title: string, message: string) => {
+    const triggerAlert = useCallback((
+        title: string,
+        message: string,
+        pageTitle?: string,
+        timeframe?: string,
+        symbol?: string,
+        signalType?: "BUY" | "SELL",
+    ) => {
         if (!enabled) return;
 
+        // Audio
         try {
             const audio = new Audio("https://cdn.pixabay.com/audio/2022/03/15/audio_730623d262.mp3");
             audio.volume = 0.4;
             audio.play().catch(() => { });
         } catch { }
 
-        toast(title, { description: message, duration: 8000 });
+        // Rich toast
+        const isBuy = signalType === "BUY";
+        const color = isBuy ? "#0ecb81" : "#f6465d";
 
+        toast(title, {
+            duration: 10000,
+            description: (
+                `${pageTitle ? `📍 Page: ${pageTitle}` : ""}` +
+                `${pageTitle && timeframe ? "  |  " : ""}` +
+                `${timeframe ? `⏱ ${timeframe}` : ""}` +
+                `${timeframe ? "\n" : ""}` +
+                message
+            ) as string,
+            style: {
+                borderLeft: `4px solid ${color}`,
+            },
+        });
+
+        // Browser push notification with full detail
         if ("Notification" in window && Notification.permission === "granted") {
             try {
+                const bodyLines = [
+                    symbol ? `Coin: ${symbol}` : "",
+                    timeframe ? `Timeframe: ${timeframe}` : "",
+                    pageTitle ? `Page: ${pageTitle}` : "",
+                    message,
+                ].filter(Boolean).join("\n");
+
                 const n = new Notification(title, {
-                    body: message,
+                    body: bodyLines,
                     icon: "/coinpree.png",
-                    tag: `coinpree-alert-${pageKey}`,
+                    tag: `coinpree-alert-${pageKey}-${symbol}-${timeframe}`,
                     silent: true,
                 });
                 n.onclick = () => { window.focus(); n.close(); };

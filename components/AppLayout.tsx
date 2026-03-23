@@ -3,7 +3,6 @@
 import * as React from "react";
 import { useTheme } from "next-themes";
 import {
-  Zap,
   Sun,
   Moon,
   Activity,
@@ -11,6 +10,7 @@ import {
   Globe,
   Lock,
   BookOpen,
+  BarChart2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getMarketSnapshot } from "@/app/actions";
@@ -35,6 +35,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     setMounted(true);
     setIsLoggedIn(!!localStorage.getItem("coinpree_auth"));
+  }, [pathname]);
+
+  React.useEffect(() => {
     const fetchSnapshot = async () => {
       const data = await getMarketSnapshot();
       if (data) setSnapshot(data);
@@ -42,127 +45,135 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     fetchSnapshot();
     const interval = setInterval(fetchSnapshot, 30000);
     return () => clearInterval(interval);
-  }, [pathname]);
+  }, []);
 
-  // Check if we are on the login/signup pages
   if (pathname === "/login" || pathname === "/signup") {
     return (
       <div className="flex flex-col h-screen bg-background text-foreground overflow-hidden font-sans">
-        <main className="flex-1 w-full h-full">
-          {children}
-        </main>
+        <main className="flex-1 w-full h-full">{children}</main>
       </div>
     );
   }
 
+  const navLinks = [
+    { name: "Market", href: "/futures", icon: BarChart2 },
+    { name: "History", href: "/history", icon: BookOpen },
+  ];
+
   return (
     <div className="flex flex-col h-screen bg-background text-foreground overflow-hidden font-sans relative">
-      {/* Ambient Background Elements */}
+      {/* Ambient Background */}
       <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
         <div className="absolute inset-0 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] opacity-[0.03] mix-blend-overlay" />
       </div>
 
-      {/* Top Bar */}
-      <header className="h-[60px] border-b border-white/5 bg-background/60 backdrop-blur-xl flex items-center px-6 z-50 shrink-0 sticky top-0">
-        {/* Logo Area */}
-        <div className="flex items-center gap-4">
-          <Link href="/" className="flex items-center gap-3 hover:opacity-80 transition-all active:scale-95">
-            <div className="w-10 h-10 rounded-xl bg-black flex items-center justify-center shrink-0 overflow-hidden border border-white/10">
-              <img src="/coinpree.png" alt="Coinpree" className="w-full h-full object-cover brightness-0 invert" />
-            </div>
-            <div className="flex flex-col">
-              <span className="font-bold text-foreground text-xl tracking-tight leading-none">
-                Coinpree
-              </span>
-              <span className="text-[11px] font-semibold text-primary uppercase tracking-wider mt-1">
+      {/* ── TOP BAR ── */}
+      <header className="h-[64px] border-b border-white/[0.06] bg-background/70 backdrop-blur-2xl flex items-center px-5 z-50 shrink-0 sticky top-0 relative">
+        {/* Bottom glow line */}
+        <div className="absolute bottom-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-[#0ecb81]/30 to-transparent" />
+
+        {/* Logo */}
+        <Link href="/" className="flex items-center gap-3 group shrink-0">
+          <div className="relative w-11 h-11 rounded-xl bg-black flex items-center justify-center border border-[#0ecb81]/25 shadow-[0_0_14px_rgba(14,203,129,0.14)] group-hover:shadow-[0_0_22px_rgba(14,203,129,0.28)] transition-all">
+            <img src="/coinpree.png" alt="Coinpree" className="w-7 h-7 object-contain brightness-0 invert" />
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <span className="font-black text-foreground text-[19px] tracking-tight leading-none group-hover:text-[#0ecb81] transition-colors">
+              Coinpree
+            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[9px] font-bold text-muted-foreground/50 uppercase tracking-[0.2em]">
                 Algo Terminal
               </span>
+              <span className="text-[8px] font-black uppercase tracking-widest px-1.5 py-[2px] rounded-full bg-[#0ecb81]/10 border border-[#0ecb81]/30 text-[#0ecb81] shadow-[0_0_8px_rgba(14,203,129,0.2)]">
+                v2.0
+              </span>
             </div>
-          </Link>
-        </div>
+          </div>
+        </Link>
 
-        {/* Vertical Divider */}
-        <div className="h-8 w-px bg-white/5 mx-6 hidden md:block" />
+        {/* Divider */}
+        <div className="h-7 w-px bg-white/[0.07] mx-5 hidden md:block shrink-0" />
 
-        {/* Navigation */}
-        <div className="hidden md:flex items-center gap-1.5 mr-6">
-          {isLoggedIn && (
-            <>
-              {[
-                { name: "Exchange Futures", href: "/exchange-futures" },
-                { name: "Market Overview", href: "/futures" },
-                { name: "Advanced Signals", href: "/advanced-signals" },
-                { name: "History", href: "/history" }
-              ].map((link) => (
+        {/* Nav */}
+        {isLoggedIn && (
+          <nav className="hidden md:flex items-center gap-1 mr-5">
+            {navLinks.map((link) => {
+              const active = pathname === link.href;
+              const Icon = link.icon;
+              return (
                 <Link key={link.href} href={link.href}>
-                  <Button
-                    variant="ghost"
-                    className={cn(
-                      "h-9 text-xs font-semibold uppercase tracking-wider px-4 transition-all rounded-lg",
-                      pathname === link.href
-                        ? "bg-primary/10 text-primary hover:bg-primary/15"
-                        : "text-muted-foreground hover:text-foreground hover:bg-white/5"
-                    )}
-                  >
+                  <div className={cn(
+                    "relative flex items-center gap-2 h-9 px-4 rounded-lg text-[11px] font-black uppercase tracking-widest transition-all cursor-pointer",
+                    active
+                      ? "text-[#0ecb81] bg-[#0ecb81]/8"
+                      : "text-muted-foreground/60 hover:text-foreground hover:bg-white/[0.04]"
+                  )}>
+                    <Icon size={13} />
                     {link.name}
-                  </Button>
+                    {active && (
+                      <span className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full bg-gradient-to-r from-[#0ecb81]/60 to-[#00b4d8]/60" />
+                    )}
+                  </div>
                 </Link>
-              ))}
-            </>
-          )}
-        </div>
+              );
+            })}
+          </nav>
+        )}
+
+        {/* Live indicator */}
+        {snapshot && (
+          <div className="hidden lg:flex items-center gap-1.5">
+            <span className="relative flex h-1.5 w-1.5">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#0ecb81] opacity-60" />
+              <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-[#0ecb81]" />
+            </span>
+            <span className="text-[10px] font-bold text-[#0ecb81] uppercase tracking-widest">Live</span>
+          </div>
+        )}
 
         <div className="flex-1" />
 
-        {/* Right Side Actions */}
-        <div className="flex items-center gap-4">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-10 w-10 text-muted-foreground hover:text-foreground hover:bg-white/5 rounded-xl transition-all"
+        {/* Right Actions */}
+        <div className="flex items-center gap-2">
+          <button
+            className="h-9 w-9 flex items-center justify-center rounded-xl text-muted-foreground/60 hover:text-foreground hover:bg-white/[0.05] transition-all"
             onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
             suppressHydrationWarning
           >
-            {mounted ? (theme === "dark" ? <Sun size={20} /> : <Moon size={20} />) : <Sun size={20} />}
-          </Button>
-
-
+            {mounted ? (theme === "dark" ? <Sun size={16} /> : <Moon size={16} />) : <Sun size={16} />}
+          </button>
 
           {isLoggedIn ? (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-10 w-10 text-red-500 hover:text-red-400 hover:bg-red-500/10 rounded-xl transition-all"
+            <button
+              className="h-9 w-9 flex items-center justify-center rounded-xl text-muted-foreground/50 hover:text-red-400 hover:bg-red-500/8 transition-all"
               onClick={handleLogout}
               title="Logout"
             >
-              <LogOut size={20} />
-            </Button>
+              <LogOut size={16} />
+            </button>
           ) : (
             <Link href="/login">
-              <Button
-                variant="default"
-                className="h-9 text-[11px] font-black uppercase tracking-[0.1em] px-6 bg-primary text-primary-foreground hover:bg-primary/90 rounded-xl shadow-[0_0_15px_rgba(var(--primary-rgb),0.2)] transition-all hover:scale-105"
-              >
+              <div className="h-9 px-5 flex items-center rounded-xl bg-gradient-to-r from-[#0ecb81] to-[#00b4d8] text-[11px] font-black uppercase tracking-widest text-black shadow-[0_0_16px_rgba(14,203,129,0.25)] hover:shadow-[0_0_22px_rgba(14,203,129,0.4)] hover:scale-105 transition-all cursor-pointer">
                 Log In
-              </Button>
+              </div>
             </Link>
           )}
         </div>
       </header>
 
+      {/* Main */}
       <div className="flex flex-1 relative z-10 overflow-hidden">
-        {/* Main Content Area */}
         <div className="flex-1 flex flex-col overflow-hidden">
-          {/* Content Viewport */}
           <main className="flex-1 overflow-y-auto p-6 md:p-10 pb-24 md:pb-10 space-y-10 scroll-smooth">
-            <div className="max-w-[1400px] mx-auto">
-              {children}
-            </div>
+            <div className="max-w-[1400px] mx-auto">{children}</div>
           </main>
 
-          <footer className="bg-background/40 backdrop-blur-md border-t border-white/5 py-4 px-8 text-[10px] text-muted-foreground/60 flex items-center justify-between shrink-0 hidden md:flex font-bold uppercase tracking-widest">
-            <div>© 2026 Coinpree Algo Terminal</div>
+          <footer className="bg-background/40 backdrop-blur-md border-t border-white/[0.05] py-4 px-8 text-[10px] text-muted-foreground/40 flex items-center justify-between shrink-0 hidden md:flex font-bold uppercase tracking-widest">
+            <div className="flex items-center gap-2">
+              <span className="w-1 h-1 rounded-full bg-[#0ecb81]/60" />
+              © 2026 Coinpree Algo Terminal v2.0
+            </div>
             <div className="flex items-center gap-6">
               <Link href="/disclaimer" className="hover:text-primary transition-colors">Disclaimer</Link>
               <Link href="/docs" className="hover:text-primary transition-colors">Docs</Link>
@@ -173,44 +184,37 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         </div>
       </div>
 
-      {/* Mobile Bottom Navigation */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-background/80 backdrop-blur-xl border-t border-white/5 flex items-center justify-around z-50 px-4 pb-safe">
+      {/* Mobile Bottom Nav */}
+      <div className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-background/85 backdrop-blur-xl border-t border-white/[0.06] flex items-center justify-around z-50 px-4">
         <Link href="/" className="flex flex-col items-center gap-1 w-full h-full justify-center">
-          <div className={cn("p-1.5 rounded-lg transition-colors", pathname === "/" ? "bg-primary/10 text-primary" : "text-muted-foreground")}>
-            <Globe size={20} />
+          <div className={cn("p-1.5 rounded-lg transition-colors", pathname === "/" ? "bg-[#0ecb81]/10 text-[#0ecb81]" : "text-muted-foreground/50")}>
+            <Globe size={19} />
           </div>
-          <span className={cn("text-[10px] font-semibold uppercase tracking-tight", pathname === "/" ? "text-primary" : "text-muted-foreground")}>Home</span>
+          <span className={cn("text-[9px] font-black uppercase tracking-wider", pathname === "/" ? "text-[#0ecb81]" : "text-muted-foreground/50")}>Home</span>
         </Link>
 
         {isLoggedIn ? (
           <>
-            <Link href="/exchange-futures" className="flex flex-col items-center gap-1 w-full h-full justify-center">
-              <div className={cn("p-1.5 rounded-lg transition-colors", pathname === "/exchange-futures" ? "bg-primary/10 text-primary" : "text-muted-foreground")}>
-                <Activity size={20} />
+            <Link href="/futures" className="flex flex-col items-center gap-1 w-full h-full justify-center">
+              <div className={cn("p-1.5 rounded-lg transition-colors", pathname === "/futures" ? "bg-[#0ecb81]/10 text-[#0ecb81]" : "text-muted-foreground/50")}>
+                <Activity size={19} />
               </div>
-              <span className={cn("text-[10px] font-semibold uppercase tracking-tight", pathname === "/exchange-futures" ? "text-primary" : "text-muted-foreground")}>Futures</span>
-            </Link>
-
-            <Link href="/advanced-signals" className="flex flex-col items-center gap-1 w-full h-full justify-center">
-              <div className={cn("p-1.5 rounded-lg transition-colors", pathname === "/advanced-signals" ? "bg-primary/10 text-primary" : "text-muted-foreground")}>
-                <Zap size={20} />
-              </div>
-              <span className={cn("text-[10px] font-semibold uppercase tracking-tight", pathname === "/advanced-signals" ? "text-primary" : "text-muted-foreground")}>Signals</span>
+              <span className={cn("text-[9px] font-black uppercase tracking-wider", pathname === "/futures" ? "text-[#0ecb81]" : "text-muted-foreground/50")}>Market</span>
             </Link>
 
             <Link href="/history" className="flex flex-col items-center gap-1 w-full h-full justify-center">
-              <div className={cn("p-1.5 rounded-lg transition-colors", pathname === "/history" ? "bg-primary/10 text-primary" : "text-muted-foreground")}>
-                <BookOpen size={20} />
+              <div className={cn("p-1.5 rounded-lg transition-colors", pathname === "/history" ? "bg-[#0ecb81]/10 text-[#0ecb81]" : "text-muted-foreground/50")}>
+                <BookOpen size={19} />
               </div>
-              <span className={cn("text-[10px] font-semibold uppercase tracking-tight", pathname === "/history" ? "text-primary" : "text-muted-foreground")}>History</span>
+              <span className={cn("text-[9px] font-black uppercase tracking-wider", pathname === "/history" ? "text-[#0ecb81]" : "text-muted-foreground/50")}>History</span>
             </Link>
           </>
         ) : (
           <Link href="/login" className="flex flex-col items-center gap-1 w-full h-full justify-center">
-            <div className={cn("p-1.5 rounded-lg transition-colors", pathname === "/login" ? "bg-primary/10 text-primary" : "text-muted-foreground")}>
-              <Lock size={20} />
+            <div className={cn("p-1.5 rounded-lg transition-colors", pathname === "/login" ? "bg-[#0ecb81]/10 text-[#0ecb81]" : "text-muted-foreground/50")}>
+              <Lock size={19} />
             </div>
-            <span className={cn("text-[10px] font-semibold uppercase tracking-tight", pathname === "/login" ? "text-primary" : "text-muted-foreground")}>Login</span>
+            <span className={cn("text-[9px] font-black uppercase tracking-wider", pathname === "/login" ? "text-[#0ecb81]" : "text-muted-foreground/50")}>Login</span>
           </Link>
         )}
       </div>

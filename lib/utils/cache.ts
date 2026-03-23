@@ -78,17 +78,3 @@ export async function withCache<T>(
     return data;
 }
 
-export function clearCache(key?: string) {
-    if (key) {
-        cache.delete(key);
-        const filePath = getCachePath(key);
-        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-    } else {
-        cache.clear();
-        if (fs.existsSync(CACHE_DIR)) {
-            fs.readdirSync(CACHE_DIR).forEach(file => {
-                fs.unlinkSync(path.join(CACHE_DIR, file));
-            });
-        }
-    }
-}

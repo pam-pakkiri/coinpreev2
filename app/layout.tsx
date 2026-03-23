@@ -18,24 +18,24 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "Coinpree | Institutional Crypto Audit & Signals Terminal",
-    template: "%s | Coinpree Terminal"
+    default: "Coinpree v2.0 | Institutional Crypto Audit & Signals Terminal",
+    template: "%s | Coinpree v2.0 Terminal"
   },
-  description: "Coinpree provides advanced algorithmic detection, Algo signals, and institutional accumulation tracking for crypto assets.",
+  description: "Coinpree v2.0 provides advanced algorithmic detection, Algo signals, and institutional accumulation tracking for crypto assets.",
   keywords: ["crypto terminal", "institutional signals", "Algo Terminal", "crypto audit", "smart money tracker", "bitcoin alpha"],
   authors: [{ name: "Coinpree Labs" }],
   openGraph: {
     type: "website",
     locale: "en_US",
     url: "https://coinpree.com",
-    siteName: "Coinpree Terminal",
-    title: "Coinpree | Institutional Crypto Terminal",
+    siteName: "Coinpree v2.0 Terminal",
+    title: "Coinpree v2.0 | Institutional Crypto Terminal",
     description: "Real-time algorithmic monitoring for institutional traders.",
     images: [{ url: "/og-image.png" }]
   },
   twitter: {
     card: "summary_large_image",
-    title: "Coinpree | Institutional Crypto Terminal",
+    title: "Coinpree v2.0 | Institutional Crypto Terminal",
     description: "Real-time algorithmic monitoring for institutional traders.",
     creator: "@coinpree"
   }

@@ -1,383 +1,307 @@
-import { Activity, Zap, TrendingDown, Globe, Clock, Database, Download, Shield, Target, AlertTriangle, MonitorPlay, ListFilter, SlidersHorizontal, BarChart } from "lucide-react";
+import { Activity, Clock, Database, Shield, Target, AlertTriangle, MonitorPlay, ListFilter, BarChart2, Zap } from "lucide-react";
 
 export const metadata = {
-    title: "Documentation | Coinpree Algo Terminal",
-    description: "Learn how each page, UI feature, and algorithm works in the Coinpree trading signal platform.",
+    title: "Documentation | Coinpree v2.0",
+    description: "Complete guide to every feature, algorithm, and metric in the Coinpree Algo Terminal v2.0.",
 };
 
 export default function DocsPage() {
     return (
         <div className="max-w-4xl mx-auto py-12 px-4 sm:px-6 lg:px-8 space-y-10">
+
             {/* Header */}
-            <div>
-                <h1 className="text-3xl font-black tracking-tight text-foreground uppercase mb-2">
-                    📚 Complete User Manual
-                </h1>
-                <p className="text-sm text-muted-foreground font-bold tracking-wider uppercase">
-                    Every Feature, Algorithm, and Metric Explained
-                </p>
+            <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-black uppercase tracking-widest px-2 py-1 rounded-full bg-[#0ecb81]/10 border border-[#0ecb81]/30 text-[#0ecb81]">v2.0</span>
+                    <span className="text-[10px] font-bold text-muted-foreground/50 uppercase tracking-widest">Coinpree Algo Terminal</span>
+                </div>
+                <h1 className="text-3xl font-black tracking-tight text-foreground uppercase">User Manual</h1>
+                <p className="text-sm text-muted-foreground font-semibold">Every feature, algorithm, and metric — fully explained.</p>
             </div>
 
             {/* Table of Contents */}
             <nav className="p-5 rounded-xl bg-card border border-border">
-                <h2 className="text-sm font-black text-foreground uppercase tracking-wider mb-3">Quick Navigation</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                <h2 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-3">Quick Navigation</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
                     {[
-                        { label: "User Interface Overview", href: "#ui-overview", icon: "🖥️" },
-                        { label: "Table Columns Explained", href: "#columns", icon: "📊" },
-                        { label: "Signal Scoring System", href: "#scoring", icon: "🎯" },
-                        { label: "Exchange Futures Scanner", href: "#exchange-futures", icon: "📈" },
-                        { label: "Market Overview Scanner", href: "#market-overview", icon: "🌐" },
-                        { label: "Advanced Signals", href: "#advanced-signals", icon: "⚡" },
-                        { label: "Short Reversal", href: "#short-reversal", icon: "📉" },
+                        { label: "UI Overview", href: "#ui-overview", icon: "🖥️" },
+                        { label: "Table Columns", href: "#columns", icon: "📊" },
+                        { label: "Signal Scoring", href: "#scoring", icon: "🎯" },
+                        { label: "Binance Futures Scanner", href: "#scanner", icon: "📈" },
+                        { label: "EMA Crossover Algorithm", href: "#algorithm", icon: "⚡" },
                         { label: "Data & Timestamps", href: "#data-timings", icon: "⏱️" },
                     ].map((item) => (
-                        <a
-                            key={item.href}
-                            href={item.href}
-                            className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                        >
-                            <span>{item.icon}</span>
-                            {item.label}
+                        <a key={item.href} href={item.href}
+                            className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
+                            <span>{item.icon}</span>{item.label}
                         </a>
                     ))}
                 </div>
             </nav>
 
-            <div className="space-y-10">
+            <div className="space-y-8">
 
-                {/* ═══ UI OVERVIEW ═══ */}
+                {/* UI OVERVIEW */}
                 <section id="ui-overview" className="scroll-mt-24">
                     <div className="p-6 rounded-xl bg-card border border-border space-y-4">
                         <div className="flex items-center gap-3">
-                            <div className="p-2.5 bg-indigo-500/10 rounded-lg">
-                                <MonitorPlay className="w-5 h-5 text-indigo-500" />
-                            </div>
+                            <div className="p-2.5 bg-indigo-500/10 rounded-lg"><MonitorPlay className="w-5 h-5 text-indigo-500" /></div>
                             <div>
-                                <h2 className="text-xl font-black text-foreground uppercase tracking-tight">User Interface Overview</h2>
-                                <p className="text-xs text-muted-foreground font-semibold uppercase">Top Bar Features & Controls</p>
+                                <h2 className="text-lg font-black text-foreground uppercase tracking-tight">User Interface Overview</h2>
+                                <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Controls & KPI Cards</p>
                             </div>
                         </div>
-
-                        <div className="space-y-4 text-sm text-foreground/80 leading-relaxed">
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div className="bg-muted/50 border border-border/50 rounded-lg p-4">
-                                    <h3 className="font-bold text-foreground mb-1 flex items-center gap-2"><span className="text-xl">📈</span> KPI Cards (Top Metrics)</h3>
-                                    <ul className="space-y-2 text-xs">
-                                        <li><strong>BULLISH / BEARISH:</strong> Shows the total count of Buy and Sell signals currently active on the selected timeframe.</li>
-                                        <li><strong>AVG SCORE:</strong> The average quality score (0-100) of all currently displayed signals. A higher average means the market overall is producing stronger setups.</li>
-                                        <li><strong>TOP GAINER:</strong> Highlights the coin with the highest 24-hour price increase among the active signals.</li>
-                                    </ul>
-                                </div>
-
-                                <div className="bg-muted/50 border border-border/50 rounded-lg p-4">
-                                    <h3 className="font-bold text-foreground mb-1 flex items-center gap-2"><span className="text-xl">⏱️</span> Timeframe Selector</h3>
-                                    <p className="text-xs mb-2">Switch between <strong>5M, 15M, 30M, 1H, 4H, 1D</strong>.</p>
-                                    <ul className="space-y-1 text-xs list-disc list-inside">
-                                        <li>Lower timeframes (5M-15M) produce more signals but with more noise (scalping).</li>
-                                        <li>Higher timeframes (4H-1D) produce fewer, highly reliable signals (swing trading).</li>
-                                        <li>Changing the timeframe forces a fresh API scan for that specific interval.</li>
-                                    </ul>
-                                </div>
-
-                                <div className="bg-muted/50 border border-border/50 rounded-lg p-4">
-                                    <h3 className="font-bold text-foreground mb-1 flex items-center gap-2"><span className="text-xl">🟢</span> Live Auto-Refresh</h3>
-                                    <p className="text-xs">
-                                        The green dots indicates the terminal is actively connected. It automatically silently refreshes the data in the background every <strong>60 seconds</strong> to catch new crossovers as they happen.
-                                    </p>
-                                </div>
-
-                                <div className="bg-muted/50 border border-border/50 rounded-lg p-4">
-                                    <h3 className="font-bold text-foreground mb-1 flex items-center gap-2"><span className="text-xl">🔍</span> Search & Filters</h3>
-                                    <p className="text-xs">
-                                        The Search bar instantly filters the currently visible signals by Coin Name or Symbol (e.g., typing "BTC" or "Bitcoin"). It works client-side and is extremely fast.
-                                    </p>
-                                </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                            <div className="bg-muted/40 border border-border/50 rounded-lg p-4 space-y-2">
+                                <h3 className="font-black text-foreground uppercase text-[11px] tracking-wider flex items-center gap-1.5">📈 KPI Cards</h3>
+                                <ul className="space-y-1.5 text-muted-foreground leading-relaxed">
+                                    <li><strong className="text-foreground">BULLISH / BEARISH:</strong> Total BUY and SELL signals active on the selected timeframe.</li>
+                                    <li><strong className="text-foreground">AVG SCORE:</strong> Average quality score (0–100) across all visible signals.</li>
+                                    <li><strong className="text-foreground">TOP GAINER:</strong> Coin with the highest 24h price gain in the current results.</li>
+                                </ul>
+                            </div>
+                            <div className="bg-muted/40 border border-border/50 rounded-lg p-4 space-y-2">
+                                <h3 className="font-black text-foreground uppercase text-[11px] tracking-wider flex items-center gap-1.5">⏱️ Timeframe Selector</h3>
+                                <p className="text-muted-foreground">Switch between <strong className="text-foreground">15M · 1H · 4H · 1D</strong>. Each change triggers a fresh Binance scan for that interval.</p>
+                                <ul className="space-y-1 text-muted-foreground list-disc list-inside">
+                                    <li>15M → more signals, higher noise (scalping)</li>
+                                    <li>4H / 1D → fewer, higher-conviction signals (swing)</li>
+                                </ul>
+                            </div>
+                            <div className="bg-muted/40 border border-border/50 rounded-lg p-4 space-y-2">
+                                <h3 className="font-black text-foreground uppercase text-[11px] tracking-wider">🟢 Live Auto-Refresh</h3>
+                                <p className="text-muted-foreground">The terminal polls Binance every <strong className="text-foreground">15 seconds</strong> silently in the background. New crossovers trigger a flash animation and sound alert.</p>
+                            </div>
+                            <div className="bg-muted/40 border border-border/50 rounded-lg p-4 space-y-2">
+                                <h3 className="font-black text-foreground uppercase text-[11px] tracking-wider">🔍 Search</h3>
+                                <p className="text-muted-foreground">Instantly filters by coin symbol or name client-side (e.g. type "BTC" or "Bitcoin"). Zero latency.</p>
                             </div>
                         </div>
                     </div>
                 </section>
 
-                {/* ═══ TABLE COLUMNS ═══ */}
+                {/* TABLE COLUMNS */}
                 <section id="columns" className="scroll-mt-24">
                     <div className="p-6 rounded-xl bg-card border border-border space-y-4">
                         <div className="flex items-center gap-3">
-                            <div className="p-2.5 bg-blue-500/10 rounded-lg">
-                                <ListFilter className="w-5 h-5 text-blue-500" />
-                            </div>
+                            <div className="p-2.5 bg-blue-500/10 rounded-lg"><ListFilter className="w-5 h-5 text-blue-500" /></div>
                             <div>
-                                <h2 className="text-xl font-black text-foreground uppercase tracking-tight">Table Columns Explained</h2>
-                                <p className="text-xs text-muted-foreground font-semibold uppercase">Understanding the Data Feed</p>
+                                <h2 className="text-lg font-black text-foreground uppercase tracking-tight">Table Columns Explained</h2>
+                                <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">What every column means</p>
                             </div>
                         </div>
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-xs border border-border rounded-lg">
+                                <thead>
+                                    <tr className="bg-muted">
+                                        <th className="text-left p-3 font-black uppercase tracking-wider whitespace-nowrap text-[10px]">Column</th>
+                                        <th className="text-left p-3 font-black uppercase tracking-wider text-[10px]">Meaning</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-border">
+                                    <tr>
+                                        <td className="p-3 font-bold whitespace-nowrap text-foreground">#</td>
+                                        <td className="p-3 text-muted-foreground">Rank sorted by newest crossover timestamp first.</td>
+                                    </tr>
+                                    <tr>
+                                        <td className="p-3 font-bold whitespace-nowrap text-foreground">COIN</td>
+                                        <td className="p-3 text-muted-foreground">Logo, symbol, and full name of the asset trading on Binance Futures.</td>
+                                    </tr>
+                                    <tr>
+                                        <td className="p-3 font-bold whitespace-nowrap text-foreground">SIGNAL & TIMING</td>
+                                        <td className="p-3 text-muted-foreground">
+                                            <ul className="space-y-1 list-disc list-inside">
+                                                <li><strong className="text-foreground">BUY</strong> — EMA(7) crossed above EMA(99) on a closed candle.</li>
+                                                <li><strong className="text-foreground">SELL</strong> — EMA(7) crossed below EMA(99) on a closed candle.</li>
+                                                <li>Timestamp = exact <strong className="text-foreground">candle close time</strong> when the crossover was confirmed.</li>
+                                            </ul>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td className="p-3 font-bold whitespace-nowrap text-foreground">SCORE</td>
+                                        <td className="p-3 text-muted-foreground">0–100 quality rating. Only signals ≥ 50 are shown. Higher = stronger confluence.</td>
+                                    </tr>
+                                    <tr>
+                                        <td className="p-3 font-bold whitespace-nowrap text-foreground">CROSSOVER PRICE</td>
+                                        <td className="p-3 text-muted-foreground">The <strong className="text-foreground">exact closing price</strong> of the candle where EMA(7) × EMA(99) crossed. This is locked — it never changes after detection.</td>
+                                    </tr>
+                                    <tr>
+                                        <td className="p-3 font-bold whitespace-nowrap text-foreground">1H / 24H</td>
+                                        <td className="p-3 text-muted-foreground">Live price change over the last 1 hour and 24 hours from Binance ticker.</td>
+                                    </tr>
+                                    <tr>
+                                        <td className="p-3 font-bold whitespace-nowrap text-foreground">VOLUME</td>
+                                        <td className="p-3 text-muted-foreground">24h USDT trading volume. Only coins with <strong className="text-foreground">$50M+ volume</strong> are scanned — low-volume pairs are filtered before any analysis begins.</td>
+                                    </tr>
+                                    <tr>
+                                        <td className="p-3 font-bold whitespace-nowrap text-foreground">MARKET CAP</td>
+                                        <td className="p-3 text-muted-foreground">Total market cap in USD billions (from Binance Futures data).</td>
+                                    </tr>
+                                    <tr>
+                                        <td className="p-3 font-bold whitespace-nowrap text-foreground">VOLATILITY</td>
+                                        <td className="p-3 text-muted-foreground">Custom 0–10 score using ATR(14), daily price range %, and volume ratio. Higher = wider stop loss needed. Hover to see the full breakdown.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
 
-                        <div className="space-y-3 text-sm text-foreground/80 leading-relaxed">
-                            <p>Every row in the terminal represents a detected trading setup. Here is exactly what each column means:</p>
+                {/* SCORING */}
+                <section id="scoring" className="scroll-mt-24">
+                    <div className="p-6 rounded-xl bg-card border border-border space-y-4">
+                        <div className="flex items-center gap-3">
+                            <div className="p-2.5 bg-emerald-500/10 rounded-lg"><Target className="w-5 h-5 text-emerald-500" /></div>
+                            <div>
+                                <h2 className="text-lg font-black text-foreground uppercase tracking-tight">Signal Scoring System</h2>
+                                <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">How the 0–100 rating is calculated</p>
+                            </div>
+                        </div>
+                        <p className="text-sm text-muted-foreground">Every signal starts at <strong className="text-foreground">50 points</strong>. Confluences are added or subtracted. Signals below 50 are hidden.</p>
+                        <div className="bg-muted/40 border border-border/50 rounded-lg overflow-hidden">
+                            <table className="w-full text-xs">
+                                <tbody className="divide-y divide-border/50">
+                                    {[
+                                        { label: "Base Score", val: "50 pts", color: "" },
+                                        { label: "Trend Detected (all signals get this)", val: "+30 pts", color: "text-[#0ecb81]" },
+                                        { label: "RSI Confirmation (50–70 for BUY / 30–50 for SELL)", val: "+10 pts", color: "text-[#0ecb81]" },
+                                        { label: "EMA Crossover Strength (gap between EMA7 & EMA99)", val: "+variable", color: "text-[#0ecb81]" },
+                                        { label: "24H Price Aligned with Signal Direction", val: "+change%", color: "text-[#0ecb81]" },
+                                        { label: "24H Price Opposing Signal Direction", val: "−change%", color: "text-[#f6465d]" },
+                                    ].map((row, i) => (
+                                        <tr key={i}>
+                                            <td className="p-3 text-muted-foreground">{row.label}</td>
+                                            <td className={`p-3 font-bold text-right whitespace-nowrap ${row.color || "text-foreground"}`}>{row.val}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-[10px] font-black uppercase tracking-wider">
+                            {[
+                                { range: "50–65", label: "Weak", color: "text-yellow-500 border-yellow-500/30 bg-yellow-500/5" },
+                                { range: "66–79", label: "Good", color: "text-blue-400 border-blue-400/30 bg-blue-400/5" },
+                                { range: "80–89", label: "Strong", color: "text-[#0ecb81] border-[#0ecb81]/30 bg-[#0ecb81]/5" },
+                                { range: "90–100", label: "Very Strong", color: "text-purple-400 border-purple-400/30 bg-purple-400/5" },
+                            ].map((s) => (
+                                <div key={s.range} className={`p-2.5 rounded-lg border ${s.color}`}>
+                                    <div className="text-sm font-black mb-0.5">{s.range}</div>
+                                    <div>{s.label}</div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </section>
 
-                            <div className="overflow-x-auto">
-                                <table className="w-full text-xs border border-border rounded-lg">
-                                    <thead>
-                                        <tr className="bg-muted">
-                                            <th className="text-left p-3 font-bold uppercase whitespace-nowrap">Column</th>
-                                            <th className="text-left p-3 font-bold uppercase">Meaning & Details</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-border">
-                                        <tr>
-                                            <td className="p-3 font-bold whitespace-nowrap">#</td>
-                                            <td className="p-3">The rank of the signal. By default, signals are sorted by newest first (Time detected).</td>
-                                        </tr>
-                                        <tr>
-                                            <td className="p-3 font-bold whitespace-nowrap">COIN</td>
-                                            <td className="p-3">The coin logo, Symbol (e.g., BTC), Full Name (Bitcoin), and its global Market Cap Rank (e.g., #1). Hovering over the row reveals quick links to view the chart directly on TradingView, Binance, or CoinGecko.</td>
-                                        </tr>
-                                        <tr>
-                                            <td className="p-3 font-bold whitespace-nowrap">SIGNAL & TIMING</td>
-                                            <td className="p-3">
-                                                <ul className="list-disc list-inside space-y-1">
-                                                    <li><strong>Badge:</strong> BUY (Bullish crossover) or SELL (Bearish crossover).</li>
-                                                    <li><strong>Name:</strong> "Strong Uptrend" or "Strong Downtrend".</li>
-                                                    <li><strong>Relative Time:</strong> "Just now" (0 bars ago) means the crossover happened on the current live candle. "X bars ago" means it happened on a previously closed candle.</li>
-                                                    <li><strong>Absolute Time:</strong> The exact date and time (e.g., Feb 24, 6:30 AM) when the candlestick opened where the crossover occurred. This will perfectly match your TradingView chart.</li>
-                                                </ul>
-                                            </td>
-                                        </tr>
-                                        <tr>
-                                            <td className="p-3 font-bold whitespace-nowrap">SCORE</td>
-                                            <td className="p-3">A 0-100 rating of the signal's quality. Only signals ≥ 60 are shown. (See Scoring section below).</td>
-                                        </tr>
-                                        <tr>
-                                            <td className="p-3 font-bold whitespace-nowrap">PRICE</td>
-                                            <td className="p-3">The precise, real-time live price of the asset at the moment of the last scan.</td>
-                                        </tr>
-                                        <tr>
-                                            <td className="p-3 font-bold whitespace-nowrap">1H / 24H</td>
-                                            <td className="p-3">The percentage change in price over the last 1 Hour and 24 Hours. Green = up, Red = down.</td>
-                                        </tr>
-                                        <tr>
-                                            <td className="p-3 font-bold whitespace-nowrap">VOLUME</td>
-                                            <td className="p-3">24-hour trading volume formatted in Millions (M) or Billions (B). We filter out low-volume coins (under $100M) automatically to prevent false breakouts.</td>
-                                        </tr>
-                                        <tr>
-                                            <td className="p-3 font-bold whitespace-nowrap">MARKET CAP</td>
-                                            <td className="p-3">Total total market capitalization, usually formatted in Billions (B).</td>
-                                        </tr>
-                                        <tr>
-                                            <td className="p-3 font-bold whitespace-nowrap">VOLATILITY</td>
-                                            <td className="p-3">A custom 0-10 score measuring how erratic the coin's price action is. High volatility (&gt;7) means wider stop losses are needed. Hover over the number to view the exact ATR (Average True Range) and volatility breakdown.</td>
-                                        </tr>
-                                    </tbody>
-                                </table>
+                {/* SCANNER */}
+                <section id="scanner" className="scroll-mt-24">
+                    <div className="p-6 rounded-xl bg-card border border-border space-y-4">
+                        <div className="flex items-center gap-3">
+                            <div className="p-2.5 bg-primary/10 rounded-lg"><BarChart2 className="w-5 h-5 text-primary" /></div>
+                            <div>
+                                <h2 className="text-lg font-black text-foreground uppercase tracking-tight">Binance Futures Scanner</h2>
+                                <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Data Source: Binance USDT-M Futures API (100% Live)</p>
+                            </div>
+                        </div>
+                        <div className="text-sm text-muted-foreground space-y-3">
+                            <p>The scanner connects <strong className="text-foreground">directly to Binance Futures fAPI</strong> — no third-party aggregator, no CoinGecko, no delays. Every data point comes straight from Binance.</p>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                                <div className="bg-muted/40 border border-border/50 rounded-lg p-3 space-y-1">
+                                    <div className="font-black text-foreground uppercase text-[10px] tracking-wider">Step 1 — Filter</div>
+                                    <p>Fetches all USDT-M perpetual tickers. Keeps only pairs with <strong className="text-foreground">$50M+ 24h quote volume</strong>. Sorts by volume descending.</p>
+                                </div>
+                                <div className="bg-muted/40 border border-border/50 rounded-lg p-3 space-y-1">
+                                    <div className="font-black text-foreground uppercase text-[10px] tracking-wider">Step 2 — Fetch Klines</div>
+                                    <p>For each pair, fetches <strong className="text-foreground">500 closed candles</strong> on the selected timeframe (15m / 1h / 4h / 1d) directly from Binance Futures.</p>
+                                </div>
+                                <div className="bg-muted/40 border border-border/50 rounded-lg p-3 space-y-1">
+                                    <div className="font-black text-foreground uppercase text-[10px] tracking-wider">Step 3 — Detect</div>
+                                    <p>Runs EMA(7) × EMA(99) crossover detection on closed candles only. Records exact close price and close timestamp.</p>
+                                </div>
+                            </div>
+                            <div className="bg-[#0ecb81]/5 border border-[#0ecb81]/20 rounded-lg p-3 text-xs">
+                                <strong className="text-[#0ecb81] block mb-1">Why Binance Futures only?</strong>
+                                Futures data has tighter spreads, higher liquidity, and perpetual contracts that are always open. The $50M+ volume filter ensures every signal is from an asset actively traded by institutional participants.
                             </div>
                         </div>
                     </div>
                 </section>
 
-                {/* ═══ SCORING SYSTEM ═══ */}
-                <section id="scoring" className="scroll-mt-24">
+                {/* ALGORITHM */}
+                <section id="algorithm" className="scroll-mt-24">
                     <div className="p-6 rounded-xl bg-card border border-border space-y-4">
                         <div className="flex items-center gap-3">
-                            <div className="p-2.5 bg-emerald-500/10 rounded-lg">
-                                <Target className="w-5 h-5 text-emerald-500" />
-                            </div>
+                            <div className="p-2.5 bg-yellow-500/10 rounded-lg"><Zap className="w-5 h-5 text-yellow-400" /></div>
                             <div>
-                                <h2 className="text-xl font-black text-foreground uppercase tracking-tight">Signal Scoring System</h2>
-                                <p className="text-xs text-muted-foreground font-semibold uppercase">How the 0-100 Rating is Calculated</p>
+                                <h2 className="text-lg font-black text-foreground uppercase tracking-tight">EMA Crossover Algorithm</h2>
+                                <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">EMA(7) × EMA(99) — Core Detection Logic</p>
                             </div>
                         </div>
-
-                        <div className="text-sm text-foreground/80 leading-relaxed space-y-3">
-                            <p>
-                                The scanner doesn't just display crossovers; it grades them. Every signal starts at <strong>50 points</strong> and gains/loses points based on technical confluences. <strong>Signals below 60 are considered weak and are hidden entirely.</strong>
-                            </p>
-
-                            <div className="bg-muted/50 border border-border/50 rounded-lg p-4">
-                                <ul className="space-y-2 text-xs">
-                                    <li className="flex justify-between border-b border-border/50 pb-1"><span><strong>Base Score</strong></span> <span>50 points</span></li>
-                                    <li className="flex justify-between border-b border-border/50 pb-1"><span><strong>Freshness:</strong> Just formed (0 bars ago)</span> <span className="text-green-500">+20 points</span></li>
-                                    <li className="flex justify-between border-b border-border/50 pb-1"><span><strong>Freshness:</strong> 1 bar ago</span> <span className="text-green-500">+15 points</span></li>
-                                    <li className="flex justify-between border-b border-border/50 pb-1"><span><strong>Trend Alignment:</strong> 24h price trend matches signal</span> <span className="text-green-500">+10 points</span></li>
-                                    <li className="flex justify-between border-b border-border/50 pb-1"><span><strong>Trend Divergence:</strong> 24h price trend opposes signal</span> <span className="text-red-500">-5 points</span></li>
-                                    <li className="flex justify-between border-b border-border/50 pb-1"><span><strong>Crossover Strength:</strong> Gap distance between EMAs</span> <span className="text-green-500">+3 to +10 points</span></li>
-                                    <li className="flex justify-between border-b border-border/50 pb-1"><span><strong>Volume Bonus:</strong> Exceptionally high volume</span> <span className="text-green-500">+5 points</span></li>
-                                    <li className="flex justify-between border-b border-border/50 pb-1"><span><strong>Futures Liquidity:</strong> Listed on Major Futures markets</span> <span className="text-green-500">+3 points</span></li>
-                                    <li className="flex justify-between"><span><strong>High Volatility Penalty:</strong> Market is too choppy</span> <span className="text-red-500">-3 to -5 points</span></li>
+                        <div className="text-sm text-muted-foreground space-y-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="bg-[#0ecb81]/5 border border-[#0ecb81]/20 rounded-lg p-4 space-y-2">
+                                    <div className="font-black text-[#0ecb81] uppercase text-[11px] tracking-wider">🟢 BUY Signal</div>
+                                    <code className="text-xs bg-black/20 px-2 py-1 rounded block font-mono">EMA(7) crosses ABOVE EMA(99)</code>
+                                    <p className="text-xs">The fast 7-period EMA moves above the slow 99-period EMA on a <strong className="text-foreground">closed candle</strong>. The prior candle must have had EMA(7) below EMA(99) — confirming this is a fresh crossover, not an ongoing trend.</p>
+                                </div>
+                                <div className="bg-[#f6465d]/5 border border-[#f6465d]/20 rounded-lg p-4 space-y-2">
+                                    <div className="font-black text-[#f6465d] uppercase text-[11px] tracking-wider">🔴 SELL Signal</div>
+                                    <code className="text-xs bg-black/20 px-2 py-1 rounded block font-mono">EMA(7) crosses BELOW EMA(99)</code>
+                                    <p className="text-xs">The fast 7-period EMA drops below the slow 99-period EMA on a <strong className="text-foreground">closed candle</strong>. Prior candle must have had EMA(7) above EMA(99) — confirming a fresh bearish crossover.</p>
+                                </div>
+                            </div>
+                            <div className="bg-muted/40 border border-border/50 rounded-lg p-4 space-y-2 text-xs">
+                                <h3 className="font-black text-foreground uppercase text-[10px] tracking-wider">Key Implementation Details</h3>
+                                <ul className="space-y-1.5 list-disc list-inside text-muted-foreground">
+                                    <li>EMA calculated using standard formula: <code className="font-mono bg-black/20 px-1 rounded">k = 2 / (period + 1)</code>, seed = SMA of first N candles</li>
+                                    <li>Only <strong className="text-foreground">confirmed closed candles</strong> are used — the live unclosed candle is always excluded</li>
+                                    <li>Lookback window: <strong className="text-foreground">~3 days</strong> of closed candles per timeframe (288 bars on 15m, 72 on 1h, 18 on 4h, 3 on 1d)</li>
+                                    <li>Minimum 200 candles required before any signal can fire</li>
+                                    <li><strong className="text-foreground">Crossover Price</strong> = exact close price of the crossover candle (locked, never updated)</li>
+                                    <li><strong className="text-foreground">Crossover Timestamp</strong> = close time of the crossover candle (= open time of the next candle)</li>
                                 </ul>
                             </div>
                         </div>
                     </div>
                 </section>
 
-                {/* ═══ THE SCANNERS ═══ */}
-                <section id="exchange-futures" className="scroll-mt-24">
-                    <div className="p-6 rounded-xl bg-card border border-border space-y-6">
-
-                        {/* Exchange Futures */}
-                        <div className="space-y-4">
-                            <div className="flex items-center gap-3 border-b border-border pb-3">
-                                <div className="p-2.5 bg-primary/10 rounded-lg">
-                                    <Activity className="w-5 h-5 text-primary" />
-                                </div>
-                                <div>
-                                    <h2 className="text-xl font-black text-foreground uppercase tracking-tight">Scanner: Exchange Futures</h2>
-                                    <p className="text-xs text-muted-foreground font-semibold uppercase">Data Source: CoinGecko Pro API</p>
-                                </div>
-                            </div>
-                            <div className="text-sm text-foreground/80 leading-relaxed space-y-2">
-                                <p><strong>How it works:</strong> This scanner pulls top coins by volume via CoinGecko, fetches their OHLC (Open-High-Low-Close) candle data, filters the list to <strong>ensure the coin has an active USDT Perpetual Futures contract on Binance</strong>, and then runs the core algorithm.</p>
-                                <div className="bg-primary/5 border border-primary/20 rounded-lg p-3">
-                                    <strong className="text-foreground text-xs block mb-1">🎯 Core Algorithm (Triple EMA Crossover):</strong>
-                                    <ul className="text-xs list-disc list-inside">
-                                        <li><strong>BUY Signal:</strong> <code>EMA(7) &gt; EMA(25) &gt; EMA(99)</code>. All three moving averages align upwards.</li>
-                                        <li><strong>SELL Signal:</strong> <code>EMA(7) &lt; EMA(25) &lt; EMA(99)</code>. All three moving averages align downwards.</li>
-                                        <li>The scanner only alerts on the <strong>first candlestick</strong> where this alignment becomes true (the crossover trigger), preventing redundant alerts during ongoing trends.</li>
-                                    </ul>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Market Overview */}
-                        <div id="market-overview" className="space-y-4 pt-4">
-                            <div className="flex items-center gap-3 border-b border-border pb-3">
-                                <div className="p-2.5 bg-blue-500/10 rounded-lg">
-                                    <Globe className="w-5 h-5 text-blue-500" />
-                                </div>
-                                <div>
-                                    <h2 className="text-xl font-black text-foreground uppercase tracking-tight">Scanner: Market Overview</h2>
-                                    <p className="text-xs text-muted-foreground font-semibold uppercase">Data Source: Binance Futures API (100% Live, No DB)</p>
-                                </div>
-                            </div>
-                            <div className="text-sm text-foreground/80 leading-relaxed space-y-2">
-                                <p><strong>How it works:</strong> This scanner totally bypasses external aggregators and connects directly to the <strong>Binance Futures fAPI</strong>. It evaluates every USDT perpetual contract with over $10M daily volume.</p>
-                                <p>It applies the exact same <strong>Triple EMA (7,25,99)</strong> algorithm as Exchange Futures, but utilizes pure Binance Kline/Candlestick data for absolute precision that matches your trading view perfectly.</p>
-                            </div>
-                        </div>
-
-                        {/* Advanced Signals */}
-                        <div id="advanced-signals" className="space-y-4 pt-4">
-                            <div className="flex items-center gap-3 border-b border-border pb-3">
-                                <div className="p-2.5 bg-yellow-500/10 rounded-lg">
-                                    <Zap className="w-5 h-5 text-yellow-500" />
-                                </div>
-                                <div>
-                                    <h2 className="text-xl font-black text-foreground uppercase tracking-tight">Scanner: Advanced Signals</h2>
-                                    <p className="text-xs text-muted-foreground font-semibold uppercase">SMC Premium Entry & Institutional Flow</p>
-                                </div>
-                            </div>
-                            <div className="text-sm text-foreground/80 leading-relaxed space-y-3">
-                                <p>The Advanced Signals scanner represents our most sophisticated trading logic, designed to mirror the execution strategies used by institutional traders. It combines multiple confluences including <strong>Market Structure Breaks</strong> and <strong>Institutional Order Blocks</strong> for high-probability setups.</p>
-
-                                <div className="bg-muted/50 p-4 rounded-lg space-y-3">
-                                    <h3 className="font-bold text-xs uppercase text-foreground border-b border-border/50 pb-1">🧩 SMC Perfect Entry Formula</h3>
-                                    <ul className="text-xs list-disc list-inside space-y-2">
-                                        <li><strong>HTF Trend Bias:</strong> The 200 EMA serves as the master trend filter (HTF Bias). A setup is ONLY valid if it aligns with the macro trend: Price &gt; 200 EMA for longs, or &lt; 200 EMA for shorts.</li>
-                                        <li><strong>Market Structure Break (BOS):</strong> The engine tracks structural shifts. A signal is only generated after a confirmed <strong>Break of Structure</strong>, indicating a transition from consolidation/reversal into a fresh trending leg.</li>
-                                        <li><strong>Order Block (OB) Pullback:</strong> After the impulse move (BOS), the scanner waits for the price to retrace and "tap" into a high-volume <strong>Institutional Order Block</strong>. This is where big money sits.</li>
-                                        <li><strong>Liquidity Sweep (Turtle Soup):</strong> Within the OB zone, the engine looks for a <em>Liquidity Hunt rejection wick</em>. This proves market participants were trapped and the real move is about to begin.</li>
-                                        <li><strong>EMA Alignment Trigger:</strong> Finally, a fast 9/21 EMA crossover confirms the momentum has officially shifted back into the trend direction, triggering the precise entry alert.</li>
-                                    </ul>
-                                </div>
-
-                                <div className="bg-muted/50 p-4 rounded-lg space-y-3 mt-3">
-                                    <h3 className="font-bold text-xs uppercase text-foreground border-b border-border/50 pb-1">🛡️ Premium Trade Management</h3>
-                                    <p className="text-xs">All SMC entries include automated risk management parameters calculated dynamically based on current market volatility (ATR).</p>
-                                    <ul className="text-xs list-disc list-inside space-y-1 mt-2">
-                                        <li><strong>Entry:</strong> The exact closing price where the EMA alignment occurs after the zone tap.</li>
-                                        <li><strong>Dynamic Stop Loss:</strong> Placed safely below/above the validated Order Block wick, with a volatility buffer for protection.</li>
-                                        <li><strong>Target Management:</strong> Automatically calculated at a strict <strong>2:1 Reward-to-Risk ratio</strong> (or higher).</li>
-                                        <li><strong>Filtering:</strong> Any setup with a poor Risk-to-Reward ratio or low-volume impulse is discarded to prevent overtrading.</li>
-                                    </ul>
-                                </div>
-                                <div className="bg-yellow-500/5 border border-yellow-500/20 p-3 rounded-lg mt-3">
-                                    <p className="text-xs text-yellow-600 dark:text-yellow-400"><strong>Supported Exchanges:</strong> Binance Futures, Bybit Linear, Bitget, and Coinbase Spot/Intl. Use the dropdown in the UI to scan your preferred exchange data.</p>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Short Reversal */}
-                        <div id="short-reversal" className="space-y-4 pt-4">
-                            <div className="flex items-center gap-3 border-b border-border pb-3">
-                                <div className="p-2.5 bg-red-500/10 rounded-lg">
-                                    <TrendingDown className="w-5 h-5 text-red-500" />
-                                </div>
-                                <div>
-                                    <h2 className="text-xl font-black text-foreground uppercase tracking-tight">Scanner: Bear/Short Reversal</h2>
-                                    <p className="text-xs text-muted-foreground font-semibold uppercase">Liquidity Hunts & "Turtle Soup" Tops</p>
-                                </div>
-                            </div>
-                            <div className="text-sm text-foreground/80 leading-relaxed space-y-3">
-                                <p>This specialized scanner looks exclusively for <strong>Exhaustion Tops</strong> over the last 30 hours of price action. It detects the famous <em>"Turtle Soup" (Liquidity Sweep)</em> trading pattern where market makers trap retail breakout traders.</p>
-
-                                <div className="bg-muted/50 p-4 rounded-lg space-y-3">
-                                    <h3 className="font-bold text-xs uppercase text-foreground border-b border-border/50 pb-1">🕵️ How The Trap Works</h3>
-                                    <ol className="text-xs list-decimal list-inside space-y-2">
-                                        <li><strong>The Bait:</strong> The algorithm first identifies a major "Swing High" (a structural ceiling) within the last 10-30 candles.</li>
-                                        <li><strong>The Sweep (Liquidity Grab):</strong> It watches the live price aggressively push <em>above</em> that ceiling. Retail traders see this as a "breakout" and buy. Simultaneously, this triggers the stop-losses of early shorters. Market makers absorb all this liquidity.</li>
-                                        <li><strong>The Rejection (The Setup):</strong> The candle fails to hold the highs and immediately <strong>closes back down below the original Swing High</strong>. The breakout was fake.</li>
-                                        <li><strong>The Confirmation:</strong> The engine checks if the volume on this trap candle was at least 80% of the normal moving average, proving significant exchange of hands.</li>
-                                    </ol>
-                                </div>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
-                                    <div className="bg-muted/50 p-4 rounded-lg border-l-4 border-red-500">
-                                        <h4 className="font-bold text-xs uppercase text-foreground mb-2">🔴 Bearish Pinbar (Confirmed)</h4>
-                                        <p className="text-xs">The trigger candle swept the high liquidity but closed <strong>lower than its open</strong> (red candle). This is a highly confirmed exhaustion showing sellers took complete control by candle close.</p>
-                                    </div>
-                                    <div className="bg-muted/50 p-4 rounded-lg border-l-4 border-yellow-500">
-                                        <h4 className="font-bold text-xs uppercase text-foreground mb-2">🟡 Bullish Rejection (Potential)</h4>
-                                        <p className="text-xs">The trigger candle swept the high liquidity and closed below the sweep, but still closed <strong>higher than its open</strong> (green candle). This is a warning sign of an impending top, but requires more caution.</p>
-                                    </div>
-                                </div>
-
-                                <div className="bg-red-500/5 border border-red-500/20 p-3 rounded-lg mt-3">
-                                    <p className="text-xs text-red-600 dark:text-red-400"><strong>How to Trade It:</strong> Enter <em>SHORT</em> when the price breaks the low of the sweep forming candle. Place your Stop Loss exactly above the wick of the sweep. Target a 2:1 Reward to Risk.</p>
-                                </div>
-                            </div>
-                        </div>
-
-                    </div>
-                </section>
-
-                {/* ═══ DATA & TIMINGS ═══ */}
+                {/* DATA & TIMINGS */}
                 <section id="data-timings" className="scroll-mt-24">
                     <div className="p-6 rounded-xl bg-card border border-border space-y-4">
                         <div className="flex items-center gap-3">
-                            <div className="p-2.5 bg-cyan-500/10 rounded-lg">
-                                <Clock className="w-5 h-5 text-cyan-500" />
-                            </div>
+                            <div className="p-2.5 bg-cyan-500/10 rounded-lg"><Clock className="w-5 h-5 text-cyan-500" /></div>
                             <div>
-                                <h2 className="text-xl font-black text-foreground uppercase tracking-tight">Data Integrity & Timestamps</h2>
-                                <p className="text-xs text-muted-foreground font-semibold uppercase">Why times look the way they do</p>
+                                <h2 className="text-lg font-black text-foreground uppercase tracking-tight">Data Integrity & Timestamps</h2>
+                                <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Accuracy guarantees</p>
                             </div>
                         </div>
-
-                        <div className="text-sm text-foreground/80 leading-relaxed space-y-3">
-                            <p><strong>Are the signals delayed?</strong></p>
-                            <p>No. When you are on a live page, it polls the exchanges every 60 seconds. However, technical analysis requires <em>closed candles</em> to confirm crossovers.</p>
-
-                            <div className="bg-muted/50 p-4 rounded-lg space-y-2">
-                                <h3 className="font-bold text-xs uppercase text-foreground">Understanding the Timestamp</h3>
-                                <p className="text-xs">The time displayed in the "SIGNAL & TIMING" column is the <strong>Candle Open Time</strong> where the crossover occurred. This is critical because it means the time shown on Coinpree will precisely match the x-axis time on your TradingView chart.</p>
-                                <p className="text-xs">For example: If you are on the 1H timeframe, and an EMA crossover happens during the 10:00 AM to 11:00 AM period, the signal time will display as <strong>10:00 AM</strong> (the open time of that candlestick).</p>
+                        <div className="space-y-3 text-sm text-muted-foreground">
+                            <div className="bg-muted/40 border border-border/50 rounded-lg p-4 space-y-2 text-xs">
+                                <h3 className="font-black text-foreground uppercase text-[10px] tracking-wider">Timestamp = Candle Close Time</h3>
+                                <p>The time shown in the <strong className="text-foreground">Signal & Timing</strong> column is the <strong className="text-foreground">exact close time</strong> of the crossover candle — i.e. when the signal was confirmed. On a 1H chart, if the 10:00 AM candle closes at 11:00 AM with a crossover, the timestamp shows <strong className="text-foreground">11:00 AM</strong>.</p>
+                                <p className="text-muted-foreground/60">This matches the candle close marker on your TradingView chart.</p>
                             </div>
-
-                            <div className="bg-muted/50 p-4 rounded-lg space-y-2">
-                                <h3 className="font-bold text-xs uppercase text-foreground">Export Data & History</h3>
-                                <p className="text-xs">Every time a signal is detected, a permanent record is silently written into the terminal's SQLite Database. Click the <strong>Export</strong> button to download a CSV file of the current session, or query a specific date range from the database for backtesting purposes.</p>
+                            <div className="bg-muted/40 border border-border/50 rounded-lg p-4 space-y-2 text-xs">
+                                <h3 className="font-black text-foreground uppercase text-[10px] tracking-wider">No False Mid-Candle Signals</h3>
+                                <p>The scanner always excludes the current live (unclosed) candle. A crossover that forms mid-candle and reverts before close will <strong className="text-foreground">never fire a signal</strong>. Only confirmed candle closes trigger detection.</p>
+                            </div>
+                            <div className="bg-muted/40 border border-border/50 rounded-lg p-4 space-y-2 text-xs">
+                                <h3 className="font-black text-foreground uppercase text-[10px] tracking-wider">History & Export</h3>
+                                <p>Every confirmed signal is saved to the terminal's SQLite database. Visit <strong className="text-foreground">History</strong> to query by date range, timeframe, or signal type. Use <strong className="text-foreground">Export</strong> to download a CSV for backtesting.</p>
                             </div>
                         </div>
                     </div>
                 </section>
 
-                {/* Disclaimer */}
+                {/* Risk Warning */}
                 <section>
-                    <div className="p-4 rounded-xl bg-red-500/5 border border-red-500/20 text-center">
-                        <div className="flex items-center justify-center gap-2 mb-2">
+                    <div className="p-4 rounded-xl bg-red-500/5 border border-red-500/20 text-center space-y-2">
+                        <div className="flex items-center justify-center gap-2">
                             <AlertTriangle className="w-4 h-4 text-red-500" />
-                            <span className="text-xs font-black text-red-500 uppercase tracking-wider">Risk Warning</span>
+                            <span className="text-[10px] font-black text-red-500 uppercase tracking-widest">Risk Warning</span>
                         </div>
-                        <p className="text-xs text-foreground/60">
-                            Trading cryptocurrencies carries an extremely high level of risk. The Coinpree Algo Terminal provides systemic mathematical calculations based on historical data. These signals do not constitute financial advice. Use robust risk management practices and never risk more capital than you can afford to lose.
+                        <p className="text-xs text-foreground/50">
+                            Trading cryptocurrencies carries extremely high risk. Coinpree Algo Terminal provides mathematical signal detection based on historical candle data. These signals do not constitute financial advice. Always use proper risk management and never risk more than you can afford to lose.
                         </p>
                     </div>
                 </section>
